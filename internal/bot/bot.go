@@ -1,0 +1,828 @@
+package bot
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/mdp/qrterminal/v3"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	"google.golang.org/protobuf/proto"
+
+	"ashveil/internal/ai"
+	"ashveil/internal/commands"
+	"ashveil/internal/config"
+	"ashveil/internal/db"
+	"ashveil/internal/guard"
+	"ashveil/internal/tools"
+)
+
+const (
+	genericError = "Maaf, lagi ada gangguan. Coba lagi sebentar lagi ya."
+)
+
+var (
+	mentionRe = regexp.MustCompile(`@\d+`)
+)
+
+type bot struct {
+	cfg    config.Config
+	db     *db.DB
+	ai     *ai.Client
+	client *whatsmeow.Client
+
+	reminderMu sync.Mutex
+
+	presenceMu sync.Mutex
+	presence   map[string]bool
+
+	games *commands.GameManager
+	ww    *commands.WerewolfManager
+
+	startedAt time.Time
+
+	downloadMu   sync.Mutex
+	downloadLast map[string]time.Time
+
+	stopOnce         sync.Once
+	stopCh           chan struct{}
+	stopMu           sync.Mutex
+	restartRequested bool
+}
+
+func (b *bot) requestStop(restart bool) {
+	b.stopMu.Lock()
+	b.restartRequested = restart
+	b.stopMu.Unlock()
+	b.stopOnce.Do(func() { close(b.stopCh) })
+}
+
+func (b *bot) takeRestart() bool {
+	b.stopMu.Lock()
+	defer b.stopMu.Unlock()
+	return b.restartRequested
+}
+
+// Run menyiapkan database, koneksi WhatsApp, dan menjalankan bot sampai
+// dihentikan lewat sinyal atau perintah owner.
+func Run() error {
+	cfg := config.Load(".env")
+
+	store, err := db.Open("ashveil.db")
+	if err != nil {
+		return fmt.Errorf("membuka database: %w", err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+	container, err := sqlstore.New(ctx, "sqlite", "file:whatsmeow.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(10000)", nil)
+	if err != nil {
+		return fmt.Errorf("membuka sesi WhatsApp: %w", err)
+	}
+	defer container.Close()
+	device, err := container.GetFirstDevice(ctx)
+	if err != nil {
+		return fmt.Errorf("membaca sesi WhatsApp: %w", err)
+	}
+
+	client := whatsmeow.NewClient(device, nil)
+	aiClient := ai.New(cfg.GeminiAPIKey, cfg.GeminiModel)
+	aiClient.SetMenu(commands.MenuText())
+	aiClient.SetDataFile("data.md")
+	b := &bot{
+		cfg:          cfg,
+		db:           store,
+		ai:           aiClient,
+		client:       client,
+		presence:     map[string]bool{},
+		games:        commands.NewGameManager(),
+		ww:           commands.NewWerewolfManager(),
+		startedAt:    time.Now(),
+		downloadLast: map[string]time.Time{},
+		stopCh:       make(chan struct{}),
+	}
+
+	client.AddEventHandler(b.handleEvent)
+
+	runCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		select {
+		case <-b.stopCh:
+			stop()
+		case <-runCtx.Done():
+		}
+	}()
+
+	if client.Store.ID == nil {
+		if !b.pair() {
+			return errors.New("pairing WhatsApp gagal")
+		}
+	} else if err := client.Connect(); err != nil {
+		return fmt.Errorf("terhubung ke WhatsApp: %w", err)
+	}
+
+	go b.reminderLoop(runCtx)
+
+	<-runCtx.Done()
+	fmt.Println("Menghentikan bot...")
+	client.Disconnect()
+	if b.takeRestart() {
+		if err := startRestartedProcess(); err != nil {
+			fmt.Println("[error] restart:", err)
+		}
+	}
+	return nil
+}
+
+// pair menampilkan QR di terminal sampai berhasil dipindai.
+func (b *bot) pair() bool {
+	qrChan, err := b.client.GetQRChannel(context.Background())
+	if err != nil {
+		fmt.Println("Gagal menyiapkan QR:", err)
+		return false
+	}
+	if err := b.client.Connect(); err != nil {
+		fmt.Println("Gagal terhubung:", err)
+		return false
+	}
+	for item := range qrChan {
+		switch item.Event {
+		case "code":
+			fmt.Println("Scan QR berikut dari WhatsApp > Perangkat Tertaut:")
+			qrterminal.GenerateHalfBlock(item.Code, qrterminal.L, os.Stdout)
+		case "success":
+			fmt.Println("Pairing berhasil.")
+			return true
+		default:
+			fmt.Println("Pairing gagal:", item.Event)
+			return false
+		}
+	}
+	return false
+}
+
+func (b *bot) handleEvent(evt any) {
+	switch v := evt.(type) {
+	case *events.Message:
+		go b.handleMessage(v)
+	case *events.Presence:
+		b.updatePresence(v)
+	case *events.Connected:
+		fmt.Println("Bot terhubung")
+		go b.flushReminders()
+	case *events.Disconnected:
+		fmt.Println("Koneksi terputus, menyambung ulang...")
+	case *events.LoggedOut:
+		fmt.Println("Sesi logout. Hapus whatsmeow.db lalu jalankan ulang bot untuk scan QR.")
+	}
+}
+
+func (b *bot) reminderLoop(ctx context.Context) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			b.flushReminders()
+		}
+	}
+}
+
+// flushReminders mengirim pengingat yang sudah waktunya; yang terlewat
+// saat bot mati dikirim juga, diberi tanda terlambat.
+func (b *bot) flushReminders() {
+	if !b.client.IsConnected() {
+		return
+	}
+	b.reminderMu.Lock()
+	defer b.reminderMu.Unlock()
+
+	now := time.Now().UnixMilli()
+	due, err := b.db.DueReminders(now)
+	if err != nil {
+		fmt.Println("[error] ambil pengingat:", err)
+		return
+	}
+	for _, r := range due {
+		jid, err := types.ParseJID(r.JID)
+		if err != nil {
+			fmt.Println("[error] JID pengingat tidak valid:", err)
+			if err := b.db.DeleteReminder(r.ID); err != nil {
+				fmt.Println("[error] hapus pengingat:", err)
+			}
+			continue
+		}
+		text := "⏰ Pengingat"
+		if r.FireAt < now-1000 {
+			text += " (terlambat)"
+		}
+		text += ": " + r.Message
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		_, err = b.client.SendMessage(ctx, jid, &waE2E.Message{Conversation: proto.String(text)})
+		cancel()
+		if err != nil {
+			fmt.Println("[error] kirim pengingat:", err)
+			continue
+		}
+		if err := b.db.DeleteReminder(r.ID); err != nil {
+			fmt.Println("[error] hapus pengingat:", err)
+		}
+	}
+}
+
+func (b *bot) handleMessage(evt *events.Message) {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Println("[error] panic saat memproses pesan")
+		}
+	}()
+	if err := b.processMessage(evt); err != nil {
+		fmt.Println("[error] proses pesan:", err)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := b.replyText(ctx, evt.Info.Chat, evt, genericError); err != nil {
+			fmt.Println("[error] kirim pesan error:", err)
+		}
+	}
+}
+
+func (b *bot) processMessage(evt *events.Message) error {
+	info := evt.Info
+	if info.IsFromMe || evt.Message == nil {
+		return nil
+	}
+	msg := evt.Message
+	text := messageText(msg)
+	cmd, args := guard.ParseCommand(text)
+	chat := info.Chat
+	isGroup := info.IsGroup || chat.Server == types.GroupServer
+	ctx := context.Background()
+
+	if b.autoReadEnabled() {
+		b.markRead(ctx, info)
+	}
+	if b.selfModeEnabled() && !b.isOwner(info) {
+		return nil
+	}
+
+	if cmd != "" {
+		if cmd != "afk" {
+			b.clearAFKIfSet(ctx, evt, chat, info)
+		}
+		return b.handleCommand(ctx, evt, chat, isGroup, cmd, args, info)
+	}
+
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	b.clearAFKIfSet(ctx, evt, chat, info)
+	if isGroup {
+		if b.afkMentionNotice(ctx, evt, chat, info) {
+			return nil
+		}
+	}
+
+	key := historyKey(info)
+	if b.groupCategoryOn(chat, isGroup, "game") {
+		reward := b.games.Reward(key)
+		reply, handled, done, won := b.games.HandleText(key, text)
+		if handled {
+			return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
+		}
+	}
+	if b.groupCategoryOn(chat, isGroup, "media") {
+		if handled, err := b.trySendMediaName(ctx, evt, chat, text); handled {
+			return err
+		}
+	}
+	if !b.aiChatAllowed(chat, isGroup) {
+		return nil
+	}
+
+	botUsers := b.botUserParts()
+	ci := contextInfo(msg)
+	clean, wake := guard.ExtractBotPrompt(text, b.cfg.NamaBot)
+	if !wake {
+		clean = strings.TrimSpace(mentionRe.ReplaceAllString(text, ""))
+	}
+	// teks biasa: pribadi selalu dijawab AI; grup hanya saat nama bot disebut,
+	// di-tag, atau me-reply pesan bot
+	triggered := !isGroup ||
+		wake ||
+		guard.HasBotMention(ci.GetMentionedJID(), botUsers) ||
+		guard.IsReplyToBot(ci.GetParticipant(), botUsers)
+	if !triggered {
+		return nil
+	}
+	if clean == "" {
+		return nil
+	}
+	actx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	answer, err := b.ai.AskWithProfile(actx, historyKey(info), clean, quotedText(ci), b.aiProfileFor(info))
+	if err != nil {
+		return err
+	}
+	return b.replyText(ctx, chat, evt, answer)
+}
+
+func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types.JID, isGroup bool, cmd, args string, info types.MessageInfo) error {
+	switch cmd {
+	case "ping":
+		return b.replyText(ctx, chat, evt, "pong")
+	case "menu":
+		return b.replyText(ctx, chat, evt, commands.MenuText())
+	case "help":
+		return b.handleHelp(ctx, evt, chat, args)
+	case "reset":
+		b.ai.Reset(historyKey(info))
+		return b.replyText(ctx, chat, evt, "Riwayat chat sudah direset.")
+	case "tanya":
+		return b.handleTanya(ctx, evt, chat, args, info)
+	case "profile", "profil":
+		return b.handleProfile(ctx, evt, chat, args, info, isGroup)
+	case "profilai", "aiprofile", "aiprofil":
+		return b.handleProfileAI(ctx, evt, chat, args, info)
+	case "stiker", "sticker", "s":
+		return b.handleSticker(ctx, evt, chat)
+	case "ingatkan":
+		return b.handleIngatkan(ctx, evt, chat, args)
+	case "runtime", "rt":
+		return b.handleRuntime(ctx, evt, chat)
+	case "owner":
+		return b.handleOwnerContact(ctx, evt, chat)
+	case "afk":
+		return b.handleAFK(ctx, evt, chat, args)
+	case "ringkas":
+		return b.handleRingkas(ctx, evt, chat, args)
+	case "toqr":
+		return b.handleToQR(ctx, evt, chat, args)
+	case "toonce", "toviewonce":
+		return b.handleToOnce(ctx, evt, chat)
+	case "setexif", "exif":
+		return b.handleSetExif(ctx, evt, chat, args)
+	case "addmedia":
+		return b.handleAddMedia(ctx, evt, chat, args)
+	case "delmedia":
+		return b.handleDelMedia(ctx, evt, chat, args)
+	case "listmedia":
+		return b.handleListMedia(ctx, evt, chat)
+	case "saldo":
+		return b.handleSaldo(ctx, evt, chat, info)
+	case "daily":
+		return b.handleDaily(ctx, evt, chat, info)
+	case "transfer":
+		return b.handleTransfer(ctx, evt, chat, args, info)
+	case "peringkat":
+		return b.handlePeringkat(ctx, evt, chat)
+	case "redeem", "tebus":
+		return b.handleRedeem(ctx, evt, chat, args, info)
+	case "addkoin", "topup", "tambahkoin":
+		return b.handleAddCoins(ctx, evt, chat, args, info, isGroup)
+	case "buatredeem", "genredeem":
+		return b.handleCreateRedeem(ctx, evt, chat, args)
+	case "listredeem":
+		return b.handleListRedeem(ctx, evt, chat)
+	case "hapusredeem", "delredeem":
+		return b.handleDeleteRedeem(ctx, evt, chat, args)
+	case "announce", "announcement", "pengumuman", "umumkan":
+		return b.handleAnnounce(ctx, evt, chat, args)
+	case "download":
+		return b.handleDownload(ctx, evt, chat, args, info)
+	case "kick":
+		return b.handleKick(ctx, evt, chat, args)
+	case "add":
+		return b.handleAdd(ctx, evt, chat, args)
+	case "promote", "prom":
+		return b.handleRole(ctx, evt, chat, args, "promote")
+	case "demote", "dem":
+		return b.handleRole(ctx, evt, chat, args, "demote")
+	case "tagall", "tag":
+		return b.handleTagAll(ctx, evt, chat, args)
+	case "setname", "sname", "setsubject":
+		return b.handleSetName(ctx, evt, chat, args)
+	case "setdesc", "sdesc", "setdesk":
+		return b.handleSetDesc(ctx, evt, chat, args)
+	case "setppgroup", "setppgrup", "setppgc", "spgc":
+		return b.handleSetPPGroup(ctx, evt, chat, args)
+	case "editinfo", "einfo":
+		return b.handleEditInfo(ctx, evt, chat, args)
+	case "linkgroup", "linkgrup", "linkgc", "lgc":
+		return b.handleLinkGroup(ctx, evt, chat, args)
+	case "revoke", "resetlink":
+		return b.handleRevoke(ctx, evt, chat, args)
+	case "group", "grup":
+		return b.handleGroupOpenClose(ctx, evt, chat, args)
+	case "opentime", "otime":
+		return b.handleOpenCloseTime(ctx, evt, chat, args, cmd)
+	case "closetime", "ctime":
+		return b.handleOpenCloseTime(ctx, evt, chat, args, cmd)
+	case "groupsettings", "gs":
+		return b.handleGroupSettings(ctx, evt, chat, args)
+	case "listonline", "lon", "liston":
+		return b.handleListOnline(ctx, evt, chat, args)
+	case "mode":
+		return b.handleMode(ctx, evt, chat, args)
+	case "autoread", "aread":
+		return b.handleAutoread(ctx, evt, chat, args)
+	case "aichat", "ai":
+		return b.handleAIChat(ctx, evt, chat, args)
+	case "restart", "rs":
+		return b.handleRestart(ctx, evt, chat)
+	case "shutdown", "sd":
+		return b.handleShutdown(ctx, evt, chat)
+	case "backup", "exportdata", "ambildata", "exp":
+		return b.handleBackup(ctx, evt, chat, isGroup)
+	case "block":
+		return b.handleBlock(ctx, evt, chat, args, true)
+	case "unblock":
+		return b.handleBlock(ctx, evt, chat, args, false)
+	case "leave":
+		return b.handleLeave(ctx, evt, chat, isGroup)
+	case "status":
+		return b.handleStatus(ctx, evt, chat, args)
+	case "setpp", "setppbot":
+		return b.handleSetPP(ctx, evt, chat)
+	case "tebak":
+		return b.handleTebak(ctx, evt, chat, args, info, isGroup)
+	case "kuismath", "math":
+		return b.handleKuismath(ctx, evt, chat, args, info, isGroup)
+	case "tictactoe", "ttt", "ttc":
+		return b.handleTTT(ctx, evt, chat, args, info, isGroup)
+	case "suit":
+		return b.handleSuit(ctx, evt, chat, args, info, isGroup)
+	case "suitpvp":
+		return b.handlePvp(ctx, evt, chat, "suit "+args, info, isGroup)
+	case "tanding", "pvp", "tantang":
+		return b.handlePvp(ctx, evt, chat, args, info, isGroup)
+	case "tebakangka":
+		return b.handleTebakAngka(ctx, evt, chat, args, info, isGroup)
+	case "katla":
+		return b.handleKatla(ctx, evt, chat, args, info, isGroup)
+	case "hangman":
+		return b.handleHangman(ctx, evt, chat, args, info, isGroup)
+	case "family100":
+		return b.handleFamily100(ctx, evt, chat, args, info, isGroup)
+	case "kuis", "trivia":
+		return b.handleKuis(ctx, evt, chat, args, info, isGroup)
+	case "caklontong", "lontong":
+		return b.handleCaklontong(ctx, evt, chat, args, info, isGroup)
+	case "tebakemoji", "emoji":
+		return b.handleTebakEmoji(ctx, evt, chat, args, info, isGroup)
+	case "tebakbendera", "bendera":
+		return b.handleTebakBendera(ctx, evt, chat, args, info, isGroup)
+	case "blackjack", "bj", "21":
+		return b.handleBlackjack(ctx, evt, chat, args, info, isGroup)
+	case "slot":
+		return b.handleSlot(ctx, evt, chat, args, info, isGroup)
+	case "roulette", "roul", "rolet":
+		return b.handleRoulette(ctx, evt, chat, args, info, isGroup)
+	case "dadu", "dice":
+		return b.handleDadu(ctx, evt, chat, args, info, isGroup)
+	case "koin", "coinflip", "flip":
+		return b.handleKoin(ctx, evt, chat, args, info, isGroup)
+	case "werewolf", "ww":
+		return b.handleWerewolf(ctx, evt, chat, args, info, isGroup)
+	default:
+		// perintah tak dikenal: di pribadi beri petunjuk, di grup diam saja
+		if !isGroup {
+			return b.replyText(ctx, chat, evt, "Perintah tidak dikenal. Ketik .menu untuk lihat daftar perintah.")
+		}
+		return nil
+	}
+}
+
+func (b *bot) handleHelp(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+	if strings.TrimSpace(args) == "" {
+		return b.replyText(ctx, chat, evt, commands.MenuText())
+	}
+	if help, ok := commands.HelpText(args); ok {
+		return b.replyText(ctx, chat, evt, help)
+	}
+	return b.replyText(ctx, chat, evt, "Perintah tidak dikenal. Ketik .menu untuk lihat daftar perintah.")
+}
+
+func (b *bot) handleTanya(ctx context.Context, evt *events.Message, chat types.JID, question string, info types.MessageInfo) error {
+	src, ok := imageSource(evt.Message)
+	if question == "" || !ok {
+		return b.replyText(ctx, chat, evt, "Pakai: kirim gambar dengan caption .tanya <pertanyaan>, atau reply gambar dengan .tanya <pertanyaan>.")
+	}
+	dctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	buf, err := b.client.Download(dctx, src.media)
+	if err != nil {
+		return err
+	}
+	answer, err := b.ai.AskImageWithProfile(dctx, question, buf, src.mime, b.aiProfileFor(info))
+	if err != nil {
+		return err
+	}
+	return b.replyText(ctx, chat, evt, answer)
+}
+
+func (b *bot) handleSticker(ctx context.Context, evt *events.Message, chat types.JID) error {
+	if src, ok := imageSource(evt.Message); ok {
+		sctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+		defer cancel()
+		buf, err := b.client.Download(sctx, src.media)
+		if err != nil {
+			return err
+		}
+		sticker, err := commands.MakeSticker(buf)
+		if err != nil {
+			return b.replyText(ctx, chat, evt, "Gambar tidak bisa dijadikan stiker.")
+		}
+		return b.sendSticker(sctx, chat, evt, b.stickerExif(sticker), false)
+	}
+
+	vs, ok := videoSource(evt.Message)
+	if !ok {
+		return b.replyText(ctx, chat, evt, "Kirim gambar/video dengan caption .sticker, atau reply gambar/video dengan .sticker. Video maksimal 10 detik.")
+	}
+	if vs.seconds > commands.MaxVideoStickerSeconds {
+		return b.replyText(ctx, chat, evt, "Maksimal 10 detik!")
+	}
+	if vs.size > commands.MaxVideoStickerInput {
+		return b.replyText(ctx, chat, evt, "Video terlalu besar (maksimal 16 MB).")
+	}
+	ffmpeg, err := tools.FindFFmpeg()
+	if err != nil {
+		return errors.New("ffmpeg tidak ditemukan")
+	}
+	sctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	buf, err := b.client.Download(sctx, vs.media)
+	if err != nil {
+		return err
+	}
+	sticker, err := commands.MakeVideoSticker(sctx, ffmpeg, buf)
+	if err != nil {
+		switch {
+		case errors.Is(err, commands.ErrVideoTooBig):
+			return b.replyText(ctx, chat, evt, "Video terlalu besar (maksimal 16 MB).")
+		case errors.Is(err, commands.ErrStickerTooBig):
+			return b.replyText(ctx, chat, evt, "Stiker video terlalu besar (maksimal 1 MB). Coba video yang lebih pendek.")
+		}
+		return err
+	}
+	return b.sendSticker(sctx, chat, evt, b.stickerExif(sticker), true)
+}
+
+func (b *bot) sendSticker(ctx context.Context, chat types.JID, evt *events.Message, sticker []byte, animated bool) error {
+	resp, err := b.client.Upload(ctx, sticker, whatsmeow.MediaImage)
+	if err != nil {
+		return err
+	}
+	msg := &waE2E.StickerMessage{
+		URL:           proto.String(resp.URL),
+		DirectPath:    proto.String(resp.DirectPath),
+		MediaKey:      resp.MediaKey,
+		FileSHA256:    resp.FileSHA256,
+		FileEncSHA256: resp.FileEncSHA256,
+		FileLength:    proto.Uint64(resp.FileLength),
+		Mimetype:      proto.String("image/webp"),
+		Width:         proto.Uint32(512),
+		Height:        proto.Uint32(512),
+		ContextInfo:   quoteContext(evt),
+	}
+	if animated {
+		msg.IsAnimated = proto.Bool(true)
+	}
+	_, err = b.client.SendMessage(ctx, chat, &waE2E.Message{StickerMessage: msg})
+	return err
+}
+
+func (b *bot) handleIngatkan(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+	fireAt, message, err := commands.ParseReminder(args, time.Now())
+	if err != nil {
+		return b.replyText(ctx, chat, evt, commands.ReminderUsage)
+	}
+	if err := b.db.AddReminder(chat.ToNonAD().String(), fireAt.UnixMilli(), message); err != nil {
+		return err
+	}
+	return b.replyText(ctx, chat, evt, fmt.Sprintf("Siap, pengingat \"%s\" diatur untuk %s WIB.", message, commands.FormatWIB(fireAt)))
+}
+
+func (b *bot) replyText(ctx context.Context, chat types.JID, evt *events.Message, text string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	_, err := b.client.SendMessage(ctx, chat, &waE2E.Message{
+		ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+			Text:        proto.String(text),
+			ContextInfo: quoteContext(evt),
+		},
+	})
+	return err
+}
+
+func quoteContext(evt *events.Message) *waE2E.ContextInfo {
+	if evt == nil || evt.Message == nil {
+		return nil
+	}
+	return &waE2E.ContextInfo{
+		StanzaID:      proto.String(string(evt.Info.ID)),
+		Participant:   proto.String(evt.Info.Sender.ToNonAD().String()),
+		QuotedMessage: evt.Message,
+	}
+}
+
+func historyKey(info types.MessageInfo) string {
+	return info.Chat.ToNonAD().String() + "|" + info.Sender.ToNonAD().String()
+}
+
+func senderUserParts(info types.MessageInfo) []string {
+	var out []string
+	for _, j := range []types.JID{info.Sender, info.SenderAlt} {
+		if u := guard.UserPart(j.String()); u != "" {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func (b *bot) botUserParts() []string {
+	var out []string
+	for _, j := range []types.JID{b.client.Store.GetJID(), b.client.Store.GetLID()} {
+		if u := guard.UserPart(j.String()); u != "" {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func jidText(j types.JID) string {
+	if j.IsEmpty() {
+		return ""
+	}
+	return j.String()
+}
+
+func toMembers(ps []types.GroupParticipant) []guard.Member {
+	out := make([]guard.Member, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, guard.Member{
+			JID:          jidText(p.JID),
+			PhoneNumber:  jidText(p.PhoneNumber),
+			LID:          jidText(p.LID),
+			IsAdmin:      p.IsAdmin,
+			IsSuperAdmin: p.IsSuperAdmin,
+		})
+	}
+	return out
+}
+
+type imageSrc struct {
+	media whatsmeow.DownloadableMessage
+	mime  string
+}
+
+type videoSrc struct {
+	media   whatsmeow.DownloadableMessage
+	seconds uint32
+	size    uint64
+}
+
+func contextInfo(m *waE2E.Message) *waE2E.ContextInfo {
+	if m == nil {
+		return nil
+	}
+	if x := m.GetExtendedTextMessage(); x != nil {
+		return x.GetContextInfo()
+	}
+	if x := m.GetImageMessage(); x != nil {
+		return x.GetContextInfo()
+	}
+	if x := m.GetVideoMessage(); x != nil {
+		return x.GetContextInfo()
+	}
+	if x := m.GetStickerMessage(); x != nil {
+		return x.GetContextInfo()
+	}
+	if x := m.GetDocumentMessage(); x != nil {
+		return x.GetContextInfo()
+	}
+	if x := m.GetAudioMessage(); x != nil {
+		return x.GetContextInfo()
+	}
+	return nil
+}
+
+func messageText(m *waE2E.Message) string {
+	if m == nil {
+		return ""
+	}
+	if c := m.GetConversation(); c != "" {
+		return c
+	}
+	if x := m.GetExtendedTextMessage(); x != nil {
+		return x.GetText()
+	}
+	if x := m.GetImageMessage(); x != nil {
+		return x.GetCaption()
+	}
+	if x := m.GetVideoMessage(); x != nil {
+		return x.GetCaption()
+	}
+	if x := m.GetDocumentMessage(); x != nil {
+		return x.GetCaption()
+	}
+	if x := m.GetAudioMessage(); x != nil {
+		return x.GetCaption()
+	}
+	return ""
+}
+
+func quotedText(ci *waE2E.ContextInfo) string {
+	if ci == nil {
+		return ""
+	}
+	return messageText(unwrap(ci.GetQuotedMessage()))
+}
+
+func unwrap(m *waE2E.Message) *waE2E.Message {
+	for m != nil {
+		switch {
+		case m.GetEphemeralMessage() != nil:
+			m = m.GetEphemeralMessage().GetMessage()
+		case m.GetViewOnceMessage() != nil:
+			m = m.GetViewOnceMessage().GetMessage()
+		case m.GetViewOnceMessageV2() != nil:
+			m = m.GetViewOnceMessageV2().GetMessage()
+		case m.GetDocumentWithCaptionMessage() != nil:
+			m = m.GetDocumentWithCaptionMessage().GetMessage()
+		default:
+			return m
+		}
+	}
+	return m
+}
+
+func findImage(m *waE2E.Message) (imageSrc, bool) {
+	m = unwrap(m)
+	if m == nil {
+		return imageSrc{}, false
+	}
+	if img := m.GetImageMessage(); img != nil {
+		mime := img.GetMimetype()
+		if mime == "" {
+			mime = "image/jpeg"
+		}
+		return imageSrc{media: img, mime: mime}, true
+	}
+	if st := m.GetStickerMessage(); st != nil {
+		return imageSrc{media: st, mime: "image/webp"}, true
+	}
+	return imageSrc{}, false
+}
+
+// imageSource: gambar dari pesan ini sendiri (caption) atau dari pesan
+// yang di-reply. Stiker terhitung gambar; video/GIF tidak diterima.
+func imageSource(m *waE2E.Message) (imageSrc, bool) {
+	if src, ok := findImage(m); ok {
+		return src, true
+	}
+	if ci := contextInfo(m); ci != nil {
+		if src, ok := findImage(ci.GetQuotedMessage()); ok {
+			return src, true
+		}
+	}
+	return imageSrc{}, false
+}
+
+func findVideo(m *waE2E.Message) (videoSrc, bool) {
+	m = unwrap(m)
+	if m == nil {
+		return videoSrc{}, false
+	}
+	if v := m.GetVideoMessage(); v != nil {
+		return videoSrc{media: v, seconds: v.GetSeconds(), size: v.GetFileLength()}, true
+	}
+	return videoSrc{}, false
+}
+
+// videoSource: video dari pesan ini sendiri (caption) atau dari pesan yang di-reply.
+func videoSource(m *waE2E.Message) (videoSrc, bool) {
+	if src, ok := findVideo(m); ok {
+		return src, true
+	}
+	if ci := contextInfo(m); ci != nil {
+		if src, ok := findVideo(ci.GetQuotedMessage()); ok {
+			return src, true
+		}
+	}
+	return videoSrc{}, false
+}

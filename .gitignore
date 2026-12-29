@@ -1,0 +1,32 @@
+# binary hasil build dan binary portabel (yt-dlp)
+/ashveil
+/ashveil.exe
+/botwa
+/botwa.exe
+/bin/
+*.exe
+
+# sesi login WhatsApp dan database bot (jangan pernah ter-commit)
+auth/
+*.db
+*.db-*
+data.md
+media/
+
+# log
+logs
+*.log
+
+# environment variable files
+.env
+.env.*.local
+
+# caches
+.cache
+*.test
+
+# IntelliJ based IDEs
+.idea
+
+# Finder (MacOS) folder config
+.DS_Store

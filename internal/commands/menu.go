@@ -1,0 +1,184 @@
+package commands
+
+import "strings"
+
+type commandInfo struct {
+	Name     string
+	Aliases  []string
+	Usage    string
+	Help     string
+	Category string
+	Menu     string // token ringkas di menu; kosong = "." + Name
+}
+
+var commandList = []commandInfo{
+	{Name: "ping", Category: "AI & Info", Usage: ".ping", Help: "cek bot nyala."},
+	{Name: "menu", Category: "AI & Info", Usage: ".menu", Help: "tampilkan daftar perintah."},
+	{Name: "help", Category: "AI & Info", Usage: ".help [command]", Help: "bantuan singkat untuk satu perintah."},
+	{Name: "reset", Category: "AI & Info", Usage: ".reset", Help: "hapus riwayat chat AI kamu di chat ini."},
+	{Name: "tanya", Category: "AI & Info", Usage: ".tanya <pertanyaan>", Help: "tanya AI tentang gambar (kirim gambar dengan caption .tanya, atau reply gambar)."},
+	{Name: "ringkas", Category: "AI & Info", Usage: ".ringkas <teks>", Help: "ringkas teks atau pesan yang di-reply."},
+	{Name: "runtime", Aliases: []string{"rt"}, Category: "AI & Info", Usage: ".runtime", Help: "lihat lama bot berjalan."},
+	{Name: "owner", Category: "AI & Info", Usage: ".owner", Help: "kirim kontak pemilik bot."},
+	{Name: "profilai", Aliases: []string{"aiprofile", "aiprofil"}, Category: "AI & Info", Usage: ".profilai nama|suka|catatan|hapus", Help: "atur profil AI kamu (nama panggilan, preferensi, catatan) yang diingat AI."},
+
+	{Name: "stiker", Aliases: []string{"sticker", "s"}, Category: "Stiker & Konversi", Menu: ".sticker/.stiker/.s", Usage: ".sticker / .stiker / .s", Help: "jadikan gambar atau video (maks. 10 detik) sebagai stiker (caption atau reply)."},
+	{Name: "setexif", Aliases: []string{"exif"}, Category: "Stiker & Konversi", Usage: ".setexif packname|author", Help: "atur watermark stiker (khusus owner)."},
+	{Name: "toonce", Aliases: []string{"toviewonce"}, Category: "Stiker & Konversi", Usage: ".toonce", Help: "kirim ulang gambar/video sebagai sekali lihat (caption atau reply)."},
+	{Name: "toqr", Category: "Stiker & Konversi", Usage: ".toqr <teks>", Help: "ubah teks/link jadi gambar QR."},
+
+	{Name: "ingatkan", Category: "Utilitas", Usage: ".ingatkan <waktu> <pesan>", Help: "atur pengingat (HH:MM, 10m, 2j)."},
+	{Name: "afk", Category: "Utilitas", Usage: ".afk [alasan]", Help: "tandai sedang AFK; otomatis kembali saat kamu mengirim pesan."},
+
+	{Name: "profile", Aliases: []string{"profil"}, Category: "Ekonomi", Usage: ".profile [@member]", Help: "lihat profil: saldo, peringkat, statistik game/judi, AFK, dan profil AI."},
+	{Name: "saldo", Category: "Ekonomi", Usage: ".saldo", Help: "lihat saldo koin kamu."},
+	{Name: "daily", Category: "Ekonomi", Usage: ".daily", Help: "klaim koin harian (sekali sehari WIB)."},
+	{Name: "transfer", Category: "Ekonomi", Usage: ".transfer @member 100", Help: "kirim koin ke pengguna lain (bisa juga reply pesan atau pakai nomor)."},
+	{Name: "peringkat", Category: "Ekonomi", Usage: ".peringkat", Help: "10 pemilik koin terbanyak."},
+	{Name: "redeem", Aliases: []string{"tebus"}, Category: "Ekonomi", Usage: ".redeem <kode>", Help: "tukar kode redeem jadi koin."},
+
+	{Name: "tebak", Category: "Game", Usage: ".tebak [jawaban]", Help: "game tebak kata."},
+	{Name: "kuismath", Aliases: []string{"math"}, Category: "Game", Usage: ".kuismath [jawaban]", Help: "game soal matematika."},
+	{Name: "tebakangka", Category: "Game", Usage: ".tebakangka [angka]", Help: "game tebak angka 1-100."},
+	{Name: "katla", Category: "Game", Usage: ".katla [kata]", Help: "game tebak kata 5 huruf."},
+	{Name: "hangman", Category: "Game", Usage: ".hangman [huruf/kata]", Help: "game hangman."},
+	{Name: "family100", Category: "Game", Usage: ".family100 [jawaban]", Help: "game family 100."},
+	{Name: "kuis", Aliases: []string{"trivia"}, Category: "Game", Usage: ".kuis [A-D]", Help: "kuis pilihan ganda."},
+	{Name: "caklontong", Aliases: []string{"lontong"}, Category: "Game", Usage: ".caklontong [jawaban]", Help: "tebak-tebakan caklontong."},
+	{Name: "tebakemoji", Aliases: []string{"emoji"}, Category: "Game", Usage: ".tebakemoji [jawaban]", Help: "tebak kata/frasa dari emoji."},
+	{Name: "tebakbendera", Aliases: []string{"bendera"}, Category: "Game", Usage: ".tebakbendera [negara]", Help: "tebak negara dari bendera."},
+	{Name: "tictactoe", Aliases: []string{"ttt", "ttc"}, Category: "Game", Usage: ".tictactoe [1-9]", Help: "tic-tac-toe melawan bot."},
+	{Name: "suit", Category: "Game", Usage: ".suit batu|gunting|kertas", Help: "suit melawan bot."},
+	{Name: "werewolf", Aliases: []string{"ww"}, Category: "Game", Usage: ".werewolf [join|start|kill|vote|status|cancel]", Help: "game werewolf grup (min. 3 pemain, peran dikirim lewat chat pribadi)."},
+
+	{Name: "blackjack", Aliases: []string{"bj", "21"}, Category: "Judi", Usage: ".bj <taruhan> / .bj hit|stand|batal", Help: "blackjack melawan dealer (taruhan koin); di grup jadi meja bersama (.bj join, .bj start)."},
+	{Name: "slot", Category: "Judi", Usage: ".slot <taruhan>", Help: "slot 3 reel (taruhan koin)."},
+	{Name: "roulette", Aliases: []string{"roul", "rolet"}, Category: "Judi", Usage: ".roulette <taruhan> merah|hitam|hijau|<angka>", Help: "roulette 0-36 (taruhan koin)."},
+	{Name: "dadu", Aliases: []string{"dice"}, Category: "Judi", Usage: ".dadu <taruhan> <1-6>", Help: "tebak hasil dadu, menang x5 (taruhan koin)."},
+	{Name: "koin", Aliases: []string{"coinflip", "flip"}, Category: "Judi", Usage: ".koin <taruhan> angka|gambar", Help: "lempar koin, menang x2 (taruhan koin)."},
+	{Name: "tanding", Aliases: []string{"pvp", "tantang", "suitpvp"}, Category: "Judi", Usage: ".tanding suit|koin|dadu @lawan <taruhan> [pilihan]", Help: "taruhan PvP di grup; lawan ketik .tanding terima [pilihan] atau .tanding tolak."},
+
+	{Name: "addmedia", Category: "Media & Download", Usage: ".addmedia <nama>", Help: "simpan media dengan nama pemicu (khusus owner)."},
+	{Name: "delmedia", Category: "Media & Download", Usage: ".delmedia <nama>", Help: "hapus media tersimpan (khusus owner)."},
+	{Name: "listmedia", Category: "Media & Download", Usage: ".listmedia", Help: "daftar media tersimpan (khusus owner)."},
+	{Name: "download", Category: "Media & Download", Usage: ".download <link>", Help: "unduh media dari link http(s) (maks. 50 MB)."},
+
+	{Name: "kick", Category: "Admin Grup", Usage: ".kick @member", Help: "keluarkan member dari grup (admin grup, bot harus admin)."},
+	{Name: "add", Category: "Admin Grup", Usage: ".add 628xxxx", Help: "tambahkan nomor ke grup (admin grup, bot harus admin)."},
+	{Name: "promote", Aliases: []string{"prom"}, Category: "Admin Grup", Usage: ".promote @member", Help: "angkat member jadi admin (admin grup, bot harus admin)."},
+	{Name: "demote", Aliases: []string{"dem"}, Category: "Admin Grup", Usage: ".demote @member", Help: "turunkan admin grup (admin grup, bot harus admin)."},
+	{Name: "tagall", Aliases: []string{"tag"}, Category: "Admin Grup", Usage: ".tagall <pesan>", Help: "tag semua member grup (admin grup, bot harus admin)."},
+	{Name: "setname", Aliases: []string{"sname", "setsubject"}, Category: "Admin Grup", Usage: ".setname <nama>", Help: "ganti nama grup (admin grup, bot harus admin)."},
+	{Name: "setdesc", Aliases: []string{"sdesc", "setdesk"}, Category: "Admin Grup", Usage: ".setdesc <deskripsi>", Help: "ganti deskripsi grup (admin grup, bot harus admin)."},
+	{Name: "setppgroup", Aliases: []string{"setppgrup", "setppgc", "spgc"}, Category: "Admin Grup", Usage: ".setppgroup", Help: "ganti foto grup dari gambar (caption/reply; admin grup, bot harus admin)."},
+	{Name: "editinfo", Aliases: []string{"einfo"}, Category: "Admin Grup", Usage: ".editinfo open|close", Help: "izinkan/tutup edit info grup (admin grup, bot harus admin)."},
+	{Name: "linkgroup", Aliases: []string{"linkgrup", "linkgc", "lgc"}, Category: "Admin Grup", Usage: ".linkgroup", Help: "lihat link undangan grup (admin grup, bot harus admin)."},
+	{Name: "revoke", Aliases: []string{"resetlink"}, Category: "Admin Grup", Usage: ".revoke", Help: "reset link undangan grup (admin grup, bot harus admin)."},
+	{Name: "group", Aliases: []string{"grup"}, Category: "Admin Grup", Usage: ".group open|close", Help: "buka/tutup grup untuk semua member (admin grup, bot harus admin)."},
+	{Name: "opentime", Aliases: []string{"otime"}, Category: "Admin Grup", Usage: ".opentime <durasi>", Help: "buka grup otomatis setelah durasi (mis. 10 menit)."},
+	{Name: "closetime", Aliases: []string{"ctime"}, Category: "Admin Grup", Usage: ".closetime <durasi>", Help: "tutup grup otomatis setelah durasi (mis. 1 jam)."},
+	{Name: "groupsettings", Aliases: []string{"gs"}, Category: "Admin Grup", Usage: ".groupsettings <game|media|ai> <on|off>", Help: "atur fitur grup: game, media, atau balasan chat AI (admin grup/owner)."},
+	{Name: "listonline", Aliases: []string{"lon", "liston"}, Category: "Admin Grup", Usage: ".listonline", Help: "lihat member yang sedang online (admin grup)."},
+
+	{Name: "mode", Category: "Owner", Usage: ".mode public|self", Help: "mode bot: public atau self (khusus owner)."},
+	{Name: "autoread", Aliases: []string{"aread"}, Category: "Owner", Usage: ".autoread on|off", Help: "centang otomatis pesan masuk (khusus owner)."},
+	{Name: "aichat", Aliases: []string{"ai"}, Category: "Owner", Usage: ".aichat on|off", Help: "nyalakan/matikan balasan chat AI di semua chat; perintah lain tetap jalan (khusus owner)."},
+	{Name: "restart", Aliases: []string{"rs"}, Category: "Owner", Usage: ".restart", Help: "restart bot (khusus owner)."},
+	{Name: "shutdown", Aliases: []string{"sd"}, Category: "Owner", Usage: ".shutdown", Help: "matikan bot (khusus owner)."},
+	{Name: "backup", Aliases: []string{"exportdata", "ambildata", "exp"}, Category: "Owner", Usage: ".backup", Help: "kirim zip data bot lewat chat pribadi (khusus owner)."},
+	{Name: "block", Category: "Owner", Usage: ".block @member / 628xxxx", Help: "blokir kontak (khusus owner)."},
+	{Name: "unblock", Category: "Owner", Usage: ".unblock @member / 628xxxx", Help: "buka blokir kontak (khusus owner)."},
+	{Name: "leave", Category: "Owner", Usage: ".leave", Help: "keluarkan bot dari grup ini (khusus owner)."},
+	{Name: "status", Category: "Owner", Usage: ".status <teks>", Help: "kirim status WhatsApp (khusus owner; bisa dengan gambar/video/audio)."},
+	{Name: "setpp", Aliases: []string{"setppbot"}, Category: "Owner", Usage: ".setpp", Help: "ganti foto profil bot dari gambar (caption/reply; khusus owner)."},
+	{Name: "addkoin", Aliases: []string{"topup", "tambahkoin"}, Category: "Owner", Usage: ".addkoin @member 100", Help: "tambah koin ke pengguna lain (khusus owner)."},
+	{Name: "buatredeem", Aliases: []string{"genredeem"}, Category: "Owner", Usage: ".buatredeem <koin> [maks pakai]", Help: "buat kode redeem koin (khusus owner)."},
+	{Name: "listredeem", Category: "Owner", Usage: ".listredeem", Help: "daftar kode redeem (khusus owner)."},
+	{Name: "hapusredeem", Aliases: []string{"delredeem"}, Category: "Owner", Usage: ".hapusredeem <kode>", Help: "hapus kode redeem (khusus owner)."},
+	{Name: "announce", Aliases: []string{"announcement", "pengumuman", "umumkan"}, Category: "Owner", Usage: ".announce <teks>", Help: "kirim pengumuman ke semua grup yang diikuti bot (khusus owner)."},
+}
+
+var menuCategories = []struct {
+	Name  string
+	Emoji string
+}{
+	{"AI & Info", "🤖"},
+	{"Stiker & Konversi", "🧩"},
+	{"Utilitas", "⏰"},
+	{"Ekonomi", "🪙"},
+	{"Game", "🎮"},
+	{"Judi", "🎰"},
+	{"Media & Download", "📥"},
+	{"Admin Grup", "👥"},
+	{"Owner", "👑"},
+}
+
+// MenuText hanya menampilkan perintah yang sudah aktif, diringkas per kategori.
+func MenuText() string {
+	var b strings.Builder
+	b.WriteString("Perintah aktif (.help <perintah> untuk cara pakai & alias):\n")
+	for _, cat := range menuCategories {
+		var tokens []string
+		for _, c := range commandList {
+			if c.Category != cat.Name {
+				continue
+			}
+			tok := c.Menu
+			if tok == "" {
+				tok = "." + c.Name
+			}
+			tokens = append(tokens, tok)
+		}
+		if len(tokens) == 0 {
+			continue
+		}
+		b.WriteString("\n" + cat.Emoji + " " + cat.Name + ":\n")
+		line := "  "
+		for _, tok := range tokens {
+			if len(line) > 2 && len(line)+1+len(tok) > 48 {
+				b.WriteString(line + "\n")
+				line = "  "
+			}
+			if len(line) > 2 {
+				line += " "
+			}
+			line += tok
+		}
+		b.WriteString(line + "\n")
+	}
+	b.WriteString("\nDi chat pribadi, teks biasa langsung dijawab AI. Di grup, tag, reply pesan bot, atau sebut nama bot dulu ya.\n")
+	b.WriteString("Catatan: pertanyaan AI dan gambar yang dikirim ke bot diteruskan ke Google Gemini. Jangan kirim data sensitif.")
+	return b.String()
+}
+
+// HelpText mengembalikan bantuan untuk satu perintah berdasarkan nama atau aliasnya.
+func HelpText(name string) (string, bool) {
+	key := strings.ToLower(strings.TrimSpace(name))
+	key = strings.TrimPrefix(key, ".")
+	if key == "" {
+		return "", false
+	}
+	for _, c := range commandList {
+		if c.Name == key {
+			return helpLine(c), true
+		}
+		for _, a := range c.Aliases {
+			if a == key {
+				return helpLine(c), true
+			}
+		}
+	}
+	return "", false
+}
+
+func helpLine(c commandInfo) string {
+	line := c.Usage + " - " + c.Help
+	if len(c.Aliases) > 0 {
+		aliases := make([]string, len(c.Aliases))
+		for i, a := range c.Aliases {
+			aliases[i] = "." + a
+		}
+		line += "\nAlias: " + strings.Join(aliases, ", ")
+	}
+	return line
+}

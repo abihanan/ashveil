@@ -1,0 +1,304 @@
+package bot
+
+import (
+	"archive/zip"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+
+	"ashveil/internal/guard"
+)
+
+func (b *bot) handleMode(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+	if !b.isOwner(evt.Info) {
+		return nil
+	}
+	opt := strings.ToLower(strings.TrimSpace(args))
+	if opt != "public" && opt != "self" {
+		return b.replyText(ctx, chat, evt, "Pakai: .mode public / .mode self")
+	}
+	if err := b.db.SetSetting(settingMode, opt); err != nil {
+		return err
+	}
+	return b.replyText(ctx, chat, evt, "Mode bot sekarang: "+opt)
+}
+
+func (b *bot) handleAutoread(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+	if !b.isOwner(evt.Info) {
+		return nil
+	}
+	opt := strings.ToLower(strings.TrimSpace(args))
+	if opt != "on" && opt != "off" {
+		return b.replyText(ctx, chat, evt, "Pakai: .autoread on / .autoread off")
+	}
+	if err := b.db.SetSetting(settingAutoread, opt); err != nil {
+		return err
+	}
+	return b.replyText(ctx, chat, evt, "Autoread sekarang: "+opt)
+}
+
+func (b *bot) handleAIChat(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+	if !b.isOwner(evt.Info) {
+		return nil
+	}
+	opt := strings.ToLower(strings.TrimSpace(args))
+	if opt != "on" && opt != "off" {
+		return b.replyText(ctx, chat, evt, "Pakai: .aichat on / .aichat off")
+	}
+	if err := b.db.SetSetting(settingAIChat, opt); err != nil {
+		return err
+	}
+	statusMsg := "Chat AI sekarang ON."
+	announce := announcementPrefix + "Chat AI diaktifkan kembali. Silakan chat seperti biasa."
+	if opt == "off" {
+		statusMsg = "Chat AI sekarang OFF. Perintah lain tetap jalan."
+		announce = announcementPrefix + "Chat AI dinonaktifkan sementara oleh owner. Perintah lain tetap jalan."
+	}
+	if err := b.replyText(ctx, chat, evt, statusMsg); err != nil {
+		return err
+	}
+	targets, err := b.joinedGroupJIDs(ctx)
+	if err != nil {
+		fmt.Println("[error] ambil daftar grup untuk pengumuman:", err)
+		return nil
+	}
+	if len(targets) == 0 {
+		return nil
+	}
+	sent, failed := b.broadcastToGroups(ctx, targets, announce)
+	return b.sendText(ctx, chat, broadcastSummary("Pengumuman status AI dikirim", sent, failed))
+}
+
+func (b *bot) handleRestart(ctx context.Context, evt *events.Message, chat types.JID) error {
+	if !b.isOwner(evt.Info) {
+		return nil
+	}
+	if err := b.replyText(ctx, chat, evt, "Bot akan direstart..."); err != nil {
+		return err
+	}
+	b.requestStop(true)
+	return nil
+}
+
+func (b *bot) handleShutdown(ctx context.Context, evt *events.Message, chat types.JID) error {
+	if !b.isOwner(evt.Info) {
+		return nil
+	}
+	if err := b.replyText(ctx, chat, evt, "Bot dimatikan."); err != nil {
+		return err
+	}
+	b.requestStop(false)
+	return nil
+}
+
+func (b *bot) handleBackup(ctx context.Context, evt *events.Message, chat types.JID, isGroup bool) error {
+	if !b.isOwner(evt.Info) {
+		return nil
+	}
+	if isGroup || chat.Server == types.GroupServer {
+		return b.replyText(ctx, chat, evt, "Backup hanya bisa lewat chat pribadi pemilik.")
+	}
+	tmp, err := os.CreateTemp("", "ashveil-backup-*.zip")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+
+	zw := zip.NewWriter(tmp)
+	addFile := func(path, name string) error {
+		f, err := os.Open(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		defer f.Close()
+		w, err := zw.Create(name)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(w, f)
+		return err
+	}
+	if err := addFile("ashveil.db", "ashveil.db"); err != nil {
+		zw.Close()
+		tmp.Close()
+		return err
+	}
+	_ = addFile("data.md", "data.md")
+	if info, err := os.Stat("media"); err == nil && info.IsDir() {
+		err := filepath.WalkDir("media", func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel("media", path)
+			if err != nil {
+				return err
+			}
+			return addFile(path, filepath.ToSlash(filepath.Join("media", rel)))
+		})
+		if err != nil {
+			zw.Close()
+			tmp.Close()
+			return err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(tmpName)
+	if err != nil {
+		return err
+	}
+	if len(data) > maxMediaBytes {
+		return b.replyText(ctx, chat, evt, "Backup terlalu besar (maksimal 50 MB).")
+	}
+	filename := "ashveil-backup-" + time.Now().In(wibLocation()).Format("20060102-150405") + ".zip"
+	if err := b.sendDocument(ctx, chat, evt, data, "application/zip", filename, "Backup data bot (tanpa sesi WhatsApp, .env, auth)"); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (b *bot) handleBlock(ctx context.Context, evt *events.Message, chat types.JID, args string, block bool) error {
+	if !b.isOwner(evt.Info) {
+		return nil
+	}
+	ci := contextInfo(evt.Message)
+	target, ok := guard.TargetJID(ci.GetParticipant(), ci.GetMentionedJID(), args)
+	if !ok {
+		cmd := ".block"
+		if !block {
+			cmd = ".unblock"
+		}
+		return b.replyText(ctx, chat, evt, "Pakai: "+cmd+" @member, reply pesan, atau "+cmd+" 628xxxx")
+	}
+	tj, err := types.ParseJID(target)
+	if err != nil {
+		return b.replyText(ctx, chat, evt, "Target tidak valid.")
+	}
+	if tj.Server == types.HiddenUserServer && (evt.Info.IsGroup || chat.Server == types.GroupServer) {
+		if members, _, err := b.groupMembers(ctx, chat); err == nil {
+			if m, found := guard.FindMember(members, []string{guard.UserPart(target)}); found {
+				resolved := m.PhoneNumber
+				if resolved == "" {
+					resolved = m.JID
+				}
+				if pj, err := types.ParseJID(resolved); err == nil {
+					tj = pj
+				}
+			}
+		}
+	}
+	bctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	action := events.BlocklistChangeActionBlock
+	if !block {
+		action = events.BlocklistChangeActionUnblock
+	}
+	if _, err := b.client.UpdateBlocklist(bctx, tj, action, ""); err != nil {
+		fmt.Println("[error] ubah blocklist:", err)
+		if block {
+			return b.replyText(ctx, chat, evt, "Gagal memblokir kontak.")
+		}
+		return b.replyText(ctx, chat, evt, "Gagal membuka blokir kontak.")
+	}
+	if block {
+		return b.replyText(ctx, chat, evt, "Kontak sudah diblokir.")
+	}
+	return b.replyText(ctx, chat, evt, "Blokir kontak sudah dibuka.")
+}
+
+func (b *bot) handleLeave(ctx context.Context, evt *events.Message, chat types.JID, isGroup bool) error {
+	if !b.isOwner(evt.Info) {
+		return nil
+	}
+	if !isGroup {
+		return b.replyText(ctx, chat, evt, "Perintah ini hanya bisa dipakai di grup.")
+	}
+	if err := b.replyText(ctx, chat, evt, "Dadah Semuanya 🥺"); err != nil {
+		return err
+	}
+	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := b.client.LeaveGroup(lctx, chat.ToNonAD()); err != nil {
+		fmt.Println("[error] keluar grup:", err)
+		return b.replyText(ctx, chat, evt, "Gagal keluar dari grup.")
+	}
+	return nil
+}
+
+func (b *bot) handleStatus(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+	if !b.isOwner(evt.Info) {
+		return nil
+	}
+	caption := strings.TrimSpace(args)
+	if vs, ok := videoSource(evt.Message); ok {
+		dctx, cancel := context.WithTimeout(ctx, 180*time.Second)
+		defer cancel()
+		buf, err := b.client.Download(dctx, vs.media)
+		if err != nil {
+			return err
+		}
+		if len(buf) > maxMediaBytes {
+			return b.replyText(ctx, chat, evt, "Media terlalu besar (maksimal 50 MB).")
+		}
+		if err := b.sendVideo(dctx, types.StatusBroadcastJID, nil, buf, "video/mp4", vs.seconds, caption, false); err != nil {
+			return err
+		}
+		return b.replyText(ctx, chat, evt, "Status sudah dikirim.")
+	}
+	if src, ok := imageSource(evt.Message); ok {
+		dctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+		defer cancel()
+		buf, err := b.client.Download(dctx, src.media)
+		if err != nil {
+			return err
+		}
+		if len(buf) > maxMediaBytes {
+			return b.replyText(ctx, chat, evt, "Media terlalu besar (maksimal 50 MB).")
+		}
+		if err := b.sendImage(dctx, types.StatusBroadcastJID, nil, buf, src.mime, caption, false); err != nil {
+			return err
+		}
+		return b.replyText(ctx, chat, evt, "Status sudah dikirim.")
+	}
+	if src, ok := findMedia(evt.Message); ok && src.kind == "audio" {
+		dctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+		defer cancel()
+		buf, err := b.client.Download(dctx, src.media)
+		if err != nil {
+			return err
+		}
+		if len(buf) > maxMediaBytes {
+			return b.replyText(ctx, chat, evt, "Media terlalu besar (maksimal 50 MB).")
+		}
+		if err := b.sendAudio(dctx, types.StatusBroadcastJID, nil, buf, src.mime); err != nil {
+			return err
+		}
+		return b.replyText(ctx, chat, evt, "Status sudah dikirim.")
+	}
+	if caption == "" {
+		return b.replyText(ctx, chat, evt, "Pakai: .status <teks>, atau kirim/reply gambar/video/audio dengan caption .status <teks>.")
+	}
+	if err := b.sendText(ctx, types.StatusBroadcastJID, caption); err != nil {
+		return err
+	}
+	return b.replyText(ctx, chat, evt, "Status sudah dikirim.")
+}
