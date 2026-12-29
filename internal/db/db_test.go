@@ -312,3 +312,257 @@ func TestAIProfile(t *testing.T) {
 		t.Error("profil harus terhapus")
 	}
 }
+
+func TestBotPoolAndLoan(t *testing.T) {
+	d := openTest(t)
+	if pool, err := d.BotPool(); err != nil || pool != 0 {
+		t.Fatalf("pool awal = %d err=%v", pool, err)
+	}
+	if err := d.AddBotPool(0); !errors.Is(err, ErrInvalidAmount) {
+		t.Errorf("AddBotPool 0 = %v", err)
+	}
+	if err := d.AddBotPool(500); err != nil {
+		t.Fatal(err)
+	}
+	if pool, _ := d.BotPool(); pool != 500 {
+		t.Fatalf("pool = %d, mau 500", pool)
+	}
+
+	if _, err := d.BorrowCoins("u1", 600, 660, 1000, 2000); !errors.Is(err, ErrPoolInsufficient) {
+		t.Errorf("pinjam melebihi kas = %v", err)
+	}
+	bal, err := d.BorrowCoins("u1", 200, 220, 1000, 2000)
+	if err != nil || bal != 200 {
+		t.Fatalf("BorrowCoins = %d err=%v", bal, err)
+	}
+	if pool, _ := d.BotPool(); pool != 300 {
+		t.Errorf("pool setelah pinjam = %d, mau 300", pool)
+	}
+	if _, err := d.BorrowCoins("u1", 50, 55, 1000, 2000); !errors.Is(err, ErrLoanActive) {
+		t.Errorf("pinjam ganda = %v", err)
+	}
+
+	loan, ok, err := d.GetLoan("u1")
+	if err != nil || !ok || loan.Principal != 200 || loan.TotalDue != 220 || loan.Paid != 0 || loan.DueAt != 2000 {
+		t.Fatalf("GetLoan = %+v ok=%v err=%v", loan, ok, err)
+	}
+
+	// Cicil 100
+	paidNow, rem, bal, err := d.RepayLoan("u1", 100)
+	if err != nil || paidNow != 100 || rem != 120 || bal != 100 {
+		t.Fatalf("RepayLoan cicil = paid=%d rem=%d bal=%d err=%v", paidNow, rem, bal, err)
+	}
+	if pool, _ := d.BotPool(); pool != 400 {
+		t.Errorf("pool setelah cicil = %d, mau 400", pool)
+	}
+
+	// Coba lunas tapi saldo kurang (saldo 100, sisa 120)
+	if _, _, _, err := d.RepayLoan("u1", 0); !errors.Is(err, ErrInsufficient) {
+		t.Errorf("lunas saldo kurang = %v", err)
+	}
+
+	// Tambah saldo lalu lunasi penuh
+	_ = d.AddCoins("u1", 50)
+	paidNow, rem, bal, err = d.RepayLoan("u1", 0)
+	if err != nil || paidNow != 120 || rem != 0 || bal != 30 {
+		t.Fatalf("RepayLoan lunas = paid=%d rem=%d bal=%d err=%v", paidNow, rem, bal, err)
+	}
+	if pool, _ := d.BotPool(); pool != 520 {
+		t.Errorf("pool setelah lunas = %d, mau 520", pool)
+	}
+	if _, ok, _ := d.GetLoan("u1"); ok {
+		t.Error("pinjaman harus sudah terhapus setelah lunas")
+	}
+	if _, _, _, err := d.RepayLoan("u1", 10); !errors.Is(err, ErrLoanNotFound) {
+		t.Errorf("bayar saat tidak ada pinjaman = %v", err)
+	}
+}
+
+func TestInvestment(t *testing.T) {
+	d := openTest(t)
+	_ = d.AddCoins("u1", 500)
+
+	bal, err := d.CreateInvestment("u1", 200, 14, 1000, 5000)
+	if err != nil || bal != 300 {
+		t.Fatalf("CreateInvestment = %d err=%v", bal, err)
+	}
+	if pool, _ := d.BotPool(); pool != 200 {
+		t.Errorf("pool setelah invest = %d, mau 200", pool)
+	}
+	if _, err := d.CreateInvestment("u1", 50, 2, 1000, 5000); !errors.Is(err, ErrInvestActive) {
+		t.Errorf("invest ganda = %v", err)
+	}
+
+	// Tarik sebelum jatuh tempo -> hanya pokok 200
+	p, prof, bal, matured, err := d.WithdrawInvestment("u1", 2000)
+	if err != nil || p != 200 || prof != 0 || bal != 500 || matured {
+		t.Fatalf("Withdraw early = p=%d prof=%d bal=%d matured=%v err=%v", p, prof, bal, matured, err)
+	}
+	if pool, _ := d.BotPool(); pool != 0 {
+		t.Errorf("pool setelah tarik awal = %d, mau 0", pool)
+	}
+
+	// Investasi kedua, kas bot ada profit 50 dari judi, lalu tarik saat jatuh tempo
+	_ = d.AddBotPool(50)
+	if _, err := d.CreateInvestment("u1", 200, 14, 1000, 5000); err != nil {
+		t.Fatal(err)
+	}
+	p, prof, bal, matured, err = d.WithdrawInvestment("u1", 5000)
+	if err != nil || p != 200 || prof != 14 || bal != 514 || !matured {
+		t.Fatalf("Withdraw mature = p=%d prof=%d bal=%d matured=%v err=%v", p, prof, bal, matured, err)
+	}
+	if pool, _ := d.BotPool(); pool != 36 {
+		t.Errorf("pool sisa = %d, mau 36", pool)
+	}
+	if _, _, _, _, err := d.WithdrawInvestment("u1", 6000); !errors.Is(err, ErrInvestNotFound) {
+		t.Errorf("tarik tanpa investasi = %v", err)
+	}
+}
+
+func TestMarketHoldings(t *testing.T) {
+	d := openTest(t)
+	_ = d.AddCoins("u1", 1000)
+
+	if _, err := d.BuyAsset("u1", "ASH", 20, 2000); !errors.Is(err, ErrInsufficient) {
+		t.Errorf("beli melebihi saldo = %v", err)
+	}
+	bal, err := d.BuyAsset("u1", "ASH", 5, 500)
+	if err != nil || bal != 500 {
+		t.Fatalf("BuyAsset 1 = %d err=%v", bal, err)
+	}
+	bal, err = d.BuyAsset("u1", "ASH", 5, 400)
+	if err != nil || bal != 100 {
+		t.Fatalf("BuyAsset 2 = %d err=%v", bal, err)
+	}
+	hs, err := d.GetHoldings("u1")
+	if err != nil || len(hs) != 1 || hs[0].Units != 10 || hs[0].CostBasis != 900 {
+		t.Fatalf("GetHoldings = %+v err=%v", hs, err)
+	}
+
+	if _, _, _, err := d.SellAsset("u1", "ASH", 11, 120); !errors.Is(err, ErrInsufficientAsset) {
+		t.Errorf("jual melebihi unit = %v", err)
+	}
+	proc, prof, bal, err := d.SellAsset("u1", "ASH", 4, 120)
+	if err != nil || proc != 480 || prof != 120 || bal != 580 {
+		t.Fatalf("SellAsset sebagian = proc=%d prof=%d bal=%d err=%v", proc, prof, bal, err)
+	}
+	proc, prof, bal, err = d.SellAsset("u1", "ASH", 6, 100)
+	if err != nil || proc != 600 || prof != 60 || bal != 1180 {
+		t.Fatalf("SellAsset semua = proc=%d prof=%d bal=%d err=%v", proc, prof, bal, err)
+	}
+	if hs, _ := d.GetHoldings("u1"); len(hs) != 0 {
+		t.Errorf("holdings setelah jual semua = %+v", hs)
+	}
+}
+
+func TestRobPenaltyToPool(t *testing.T) {
+	d := openTest(t)
+	_ = d.AddCoins("a", 100)
+	if _, err := d.RobPenaltyToPool("a", 150); !errors.Is(err, ErrInsufficient) {
+		t.Errorf("denda melebihi saldo = %v", err)
+	}
+	bal, err := d.RobPenaltyToPool("a", 40)
+	if err != nil || bal != 60 {
+		t.Fatalf("RobPenaltyToPool = %d err=%v", bal, err)
+	}
+	if pool, _ := d.BotPool(); pool != 40 {
+		t.Errorf("pool setelah denda = %d, mau 40", pool)
+	}
+}
+
+func TestDailyMissions(t *testing.T) {
+	d := openTest(t)
+	specs := map[string]MissionReward{
+		"daily": {Target: 1, Reward: 30},
+		"game":  {Target: 2, Reward: 50},
+	}
+	_ = d.IncrementMission("u1", "2026-12-29", "daily")
+	_ = d.IncrementMission("u1", "2026-12-29", "game")
+
+	m, err := d.GetMissions("u1", "2026-12-29")
+	if err != nil || m["daily"].Progress != 1 || m["game"].Progress != 1 {
+		t.Fatalf("GetMissions = %+v err=%v", m, err)
+	}
+
+	claimed, reward, bal, err := d.ClaimMissions("u1", "2026-12-29", specs)
+	if err != nil || len(claimed) != 1 || claimed[0] != "daily" || reward != 30 || bal != 30 {
+		t.Fatalf("ClaimMissions 1 = claimed=%v reward=%d bal=%d err=%v", claimed, reward, bal, err)
+	}
+
+	// Klaim ulang tidak memberi hadiah lagi
+	claimed, reward, _, err = d.ClaimMissions("u1", "2026-12-29", specs)
+	if err != nil || len(claimed) != 0 || reward != 0 {
+		t.Fatalf("ClaimMissions ulang = claimed=%v reward=%d err=%v", claimed, reward, err)
+	}
+
+	// Selesaikan misi game
+	_ = d.IncrementMission("u1", "2026-12-29", "game")
+	claimed, reward, bal, err = d.ClaimMissions("u1", "2026-12-29", specs)
+	if err != nil || len(claimed) != 1 || claimed[0] != "game" || reward != 50 || bal != 80 {
+		t.Fatalf("ClaimMissions 2 = claimed=%v reward=%d bal=%d err=%v", claimed, reward, bal, err)
+	}
+}
+
+func TestShopItems(t *testing.T) {
+	d := openTest(t)
+	_ = d.AddCoins("u1", 1000)
+
+	bal, err := d.BuyShopItem("u1", "VIP", 500, 0, true)
+	if err != nil || bal != 500 {
+		t.Fatalf("BuyShopItem VIP = %d err=%v", bal, err)
+	}
+	if _, err := d.BuyShopItem("u1", "VIP", 500, 0, true); !errors.Is(err, ErrItemOwned) {
+		t.Errorf("beli ulang VIP = %v", err)
+	}
+	bal, err = d.BuyShopItem("u1", "PERISAI", 150, 5000, false)
+	if err != nil || bal != 350 {
+		t.Fatalf("BuyShopItem PERISAI = %d err=%v", bal, err)
+	}
+	items, err := d.GetUserItems("u1", 1000)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("GetUserItems aktif = %+v err=%v", items, err)
+	}
+	// Setelah PERISAI kedaluwarsa, hanya VIP yang aktif
+	items, err = d.GetUserItems("u1", 6000)
+	if err != nil || len(items) != 1 || items["VIP"] != 0 {
+		t.Fatalf("GetUserItems expired = %+v err=%v", items, err)
+	}
+}
+
+func TestOverdueLoanPenaltyCollectAndReminder(t *testing.T) {
+	d := openTest(t)
+	_ = d.AddBotPool(500)
+	if _, err := d.BorrowCoins("u1", 200, 220, 1000, 2000); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetLoanChatJID("u1", "123@g.us"); err != nil {
+		t.Fatal(err)
+	}
+
+	day := int64(24 * 3600 * 1000)
+	// Telat 1 hari penuh -> denda 5% dari 220 = 11 -> totalDue = 231
+	loan, ok, added, err := d.ApplyLoanPenalty("u1", 2000+day)
+	if err != nil || !ok || added != 11 || loan.TotalDue != 231 || loan.PenaltyDays != 1 {
+		t.Fatalf("ApplyLoanPenalty = %+v ok=%v added=%d err=%v", loan, ok, added, err)
+	}
+
+	// DueLoans mengembalikan u1 sebelum ditandai
+	due, err := d.DueLoans(2000 + day)
+	if err != nil || len(due) != 1 || due[0].UserID != "u1" {
+		t.Fatalf("DueLoans = %+v err=%v", due, err)
+	}
+	_ = d.MarkLoanReminded("u1", 2000+day)
+	due, _ = d.DueLoans(2000 + day + 1000)
+	if len(due) != 0 {
+		t.Errorf("DueLoans setelah diingatkan seharusnya kosong, dapat %+v", due)
+	}
+
+	// Potong otomatis 100 dari dompet (saldo 200 -> sisa 100, tagihan 231 -> 131)
+	col, rem, err := d.CollectOverdueLoan("u1", 100, 2000+day)
+	if err != nil || col != 100 || rem != 131 {
+		t.Fatalf("CollectOverdueLoan = col=%d rem=%d err=%v", col, rem, err)
+	}
+	if bal, _ := d.Wallet("u1"); bal != 100 {
+		t.Errorf("saldo u1 = %d, mau 100", bal)
+	}
+}

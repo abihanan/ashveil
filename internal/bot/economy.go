@@ -34,7 +34,12 @@ func (b *bot) handleDaily(ctx context.Context, evt *events.Message, chat types.J
 	if !ok {
 		return b.replyText(ctx, chat, evt, fmt.Sprintf("Kamu sudah klaim daily hari ini (WIB). Saldo: %d koin", coins))
 	}
-	return b.replyText(ctx, chat, evt, fmt.Sprintf("Daily +%d koin!\nSaldo sekarang: %d koin", dailyReward, coins))
+	b.recordMission(walletID(info), "daily")
+	note := b.autoCollectNotice(walletID(info), dailyReward)
+	if note != "" {
+		coins, _ = b.db.Wallet(walletID(info))
+	}
+	return b.replyText(ctx, chat, evt, fmt.Sprintf("Daily +%d koin!%s\nSaldo sekarang: %d koin", dailyReward, note, coins))
 }
 
 func (b *bot) resolveTargetWallet(ctx context.Context, chat types.JID, isGroup bool, raw string) string {
@@ -58,6 +63,9 @@ func (b *bot) resolveTargetWallet(ctx context.Context, chat types.JID, isGroup b
 }
 
 func (b *bot) handleTransfer(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo) error {
+	if blocked, err := b.checkOverdueBlock(ctx, evt, chat, info); blocked {
+		return err
+	}
 	ci := contextInfo(evt.Message)
 	fields := strings.Fields(args)
 	var targetRaw, amountStr string
@@ -147,7 +155,11 @@ func (b *bot) finishGame(ctx context.Context, chat types.JID, evt *events.Messag
 	}
 	if done && won && reward > 0 {
 		if coins, ok := b.addGameCoins(info, reward); ok {
-			reply += fmt.Sprintf("\n🪙 +%d koin (saldo: %d)", reward, coins)
+			note := b.autoCollectNotice(walletID(info), reward)
+			if note != "" {
+				coins, _ = b.db.Wallet(walletID(info))
+			}
+			reply += fmt.Sprintf("\n🪙 +%d koin%s (saldo: %d)", reward, note, coins)
 		}
 	}
 	return b.replyText(ctx, chat, evt, reply)

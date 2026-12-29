@@ -273,10 +273,11 @@ type blackjackState struct {
 func (s *blackjackState) updatedAt() time.Time { return s.upd }
 
 type BlackjackResult struct {
-	Text    string
-	Settled bool
-	Payout  int64
-	Outcome string // win, loss, push, atau kosong kalau tidak dihitung
+	Text     string
+	Settled  bool
+	Payout   int64
+	Outcome  string // win, loss, push, atau kosong kalau tidak dihitung
+	HouseWin int64
 }
 
 func (g *GameManager) drawCardLocked(s *blackjackState) Card {
@@ -323,17 +324,17 @@ func (g *GameManager) settleBlackjackLocked(s *blackjackState, pBJ, dBJ bool) Bl
 		payout := s.bet * 5 / 2
 		return BlackjackResult{Text: head + fmt.Sprintf("🃏 Blackjack! Kamu menang +%d koin.", payout-s.bet), Settled: true, Payout: payout, Outcome: "win"}
 	case dBJ:
-		return BlackjackResult{Text: head + fmt.Sprintf("😢 Dealer blackjack! Kamu kehilangan %d koin.", s.bet), Settled: true, Payout: 0, Outcome: "loss"}
+		return BlackjackResult{Text: head + fmt.Sprintf("😢 Dealer blackjack! Kamu kehilangan %d koin.", s.bet), Settled: true, Payout: 0, Outcome: "loss", HouseWin: s.bet}
 	}
 	switch {
 	case pv > 21:
-		return BlackjackResult{Text: head + fmt.Sprintf("💥 Bust! Kamu kehilangan %d koin.", s.bet), Settled: true, Payout: 0, Outcome: "loss"}
+		return BlackjackResult{Text: head + fmt.Sprintf("💥 Bust! Kamu kehilangan %d koin.", s.bet), Settled: true, Payout: 0, Outcome: "loss", HouseWin: s.bet}
 	case dv > 21:
 		return BlackjackResult{Text: head + fmt.Sprintf("🎉 Dealer bust! Kamu menang +%d koin.", s.bet), Settled: true, Payout: s.bet * 2, Outcome: "win"}
 	case pv > dv:
 		return BlackjackResult{Text: head + fmt.Sprintf("🎉 Kamu menang +%d koin!", s.bet), Settled: true, Payout: s.bet * 2, Outcome: "win"}
 	case pv < dv:
-		return BlackjackResult{Text: head + fmt.Sprintf("😢 Dealer menang. Kamu kehilangan %d koin.", s.bet), Settled: true, Payout: 0, Outcome: "loss"}
+		return BlackjackResult{Text: head + fmt.Sprintf("😢 Dealer menang. Kamu kehilangan %d koin.", s.bet), Settled: true, Payout: 0, Outcome: "loss", HouseWin: s.bet}
 	default:
 		return BlackjackResult{Text: head + fmt.Sprintf("🤝 Push! Taruhan %d koin dikembalikan.", s.bet), Settled: true, Payout: s.bet, Outcome: "push"}
 	}
@@ -394,5 +395,5 @@ func (g *GameManager) BlackjackCancel(key string) (BlackjackResult, bool) {
 	if s.hits == 0 {
 		return BlackjackResult{Text: fmt.Sprintf("Game dibatalkan. Taruhan %d koin dikembalikan.", s.bet), Settled: true, Payout: s.bet}, true
 	}
-	return BlackjackResult{Text: fmt.Sprintf("Game dibatalkan. Taruhan %d koin hangus.", s.bet), Settled: true, Payout: 0, Outcome: "loss"}, true
+	return BlackjackResult{Text: fmt.Sprintf("Game dibatalkan. Taruhan %d koin hangus.", s.bet), Settled: true, Payout: 0, Outcome: "loss", HouseWin: s.bet}, true
 }

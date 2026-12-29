@@ -4,7 +4,7 @@ Bot WhatsApp AI pribadi dan grup teman, ditulis dengan Go dan [whatsmeow](https:
 
 ## Fitur
 
-- **AI**: chat pribadi/grup (tag, reply, atau sebut `NAMABOT`), riwayat pendek, `.reset`, `.tanya` gambar, `.ringkas`, asisten dari `data.md` (opsional, tidak ikut di-commit). Profil AI per pengguna (`.profilai nama|suka|catatan|hapus`) diingat sebagai konteks data saat AI menjawab. Balasan chat AI bisa dimatikan global dengan `.aichat off` (owner; otomatis mengumumkan status AI ke semua grup) atau per grup dengan `.groupsettings ai off` (admin grup); perintah lain tetap jalan.
+- **AI**: chat pribadi/grup (tag, reply, atau sebut nama AI; default `NAMABOT`), riwayat pendek, `.reset`, `.tanya` gambar, `.ringkas`, asisten dari `data.md` (opsional, tidak ikut di-commit). Profil AI per pengguna (`.profilai nama|suka|catatan|hapus`) diingat sebagai konteks data saat AI menjawab. Balasan chat AI bisa dimatikan global dengan `.aichat off` (owner; otomatis mengumumkan status AI ke semua grup) atau per grup dengan `.groupsettings ai off` (admin grup); perintah lain tetap jalan.
 - **Stiker & konversi**: `.sticker`/`.stiker`/`.s` (gambar & video maks. 10 detik), `.setexif`, `.toonce`, `.toqr`.
 - **Utilitas**: `.ping`, `.menu`, `.help`, `.runtime`, `.owner`, `.ingatkan`, `.afk`.
 - **Grup**: `kick`, `add`, `promote`, `demote`, `tagall`, `setname`, `setdesc`, `setppgroup`, `editinfo`, `linkgroup`, `revoke`, `group`, `opentime`, `closetime`, `groupsettings`, `listonline`.
@@ -14,7 +14,7 @@ Bot WhatsApp AI pribadi dan grup teman, ditulis dengan Go dan [whatsmeow](https:
 - **Ekonomi**: `.saldo`, `.daily` (100 koin/hari WIB), `.transfer`, `.peringkat`, `.profile [@member]` (saldo, peringkat, menang/kalah game & judi, status AFK; profil AI hanya terlihat oleh pemiliknya), `.redeem <kode>` (tukar kode redeem jadi koin); menang game dapat 10 koin.
 - **Media**: `.addmedia`, `.delmedia`, `.listmedia` (owner); mengetik nama media akan membalas dengan medianya.
 - **Downloader**: `.download <link>` via `yt-dlp` (http(s) saja, tolak jaringan lokal, maks. 50 MB, jeda 20 detik/pengguna).
-- **Owner**: `.mode public|self`, `.autoread on|off`, `.aichat on|off`, `.restart`, `.shutdown`, `.backup`/`.exportdata` (chat pribadi owner; tanpa sesi WhatsApp/`.env`/`auth`), `.block`, `.unblock`, `.leave`, `.status`, `.setpp`, `.addkoin @member 100` (tambah koin), `.buatredeem <koin> [maks pakai]`, `.listredeem`, `.hapusredeem <kode>`, `.announce <teks>` (kirim pengumuman ke semua grup yang diikuti bot).
+- **Owner**: `.mode public|self`, `.autoread on|off`, `.aichat on|off`, `.setnamaai <nama1>, <nama2>` (bisa lebih dari satu nama AI; `.setnamaai reset` kembali ke `NAMABOT`), `.setpersonality <nama> <kepribadian>` (kepribadian per nama AI; `<nama> hapus` atau `reset`), `.restart`, `.shutdown`, `.backup`/`.exportdata` (chat pribadi owner; tanpa sesi WhatsApp/`.env`/`auth`), `.block`, `.unblock`, `.leave`, `.status`, `.setpp`, `.addkoin @member 100` (tambah koin), `.buatredeem <koin> [maks pakai]`, `.listredeem`, `.hapusredeem <kode>`, `.announce <teks>` (kirim pengumuman ke semua grup yang diikuti bot).
 
 Ketik `.menu` di WhatsApp untuk daftar lengkap dan `.help <perintah>` untuk bantuan satu perintah.
 

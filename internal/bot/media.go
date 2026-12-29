@@ -242,7 +242,7 @@ func (b *bot) sendDocument(ctx context.Context, chat types.JID, evt *events.Mess
 	defer cancel()
 	resp, err := b.client.Upload(ctx, data, whatsmeow.MediaDocument)
 	if err != nil {
-		return err
+		return fmt.Errorf("upload dokumen: %w", err)
 	}
 	doc := &waE2E.DocumentMessage{
 		URL:           proto.String(resp.URL),
@@ -258,7 +258,10 @@ func (b *bot) sendDocument(ctx context.Context, chat types.JID, evt *events.Mess
 		ContextInfo:   quoteContext(evt),
 	}
 	_, err = b.client.SendMessage(ctx, chat, &waE2E.Message{DocumentMessage: doc})
-	return err
+	if err != nil {
+		return fmt.Errorf("kirim dokumen: %w", err)
+	}
+	return nil
 }
 
 func (b *bot) handleAddMedia(ctx context.Context, evt *events.Message, chat types.JID, args string) error {

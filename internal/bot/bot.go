@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -47,13 +48,19 @@ type bot struct {
 	presenceMu sync.Mutex
 	presence   map[string]bool
 
-	games *commands.GameManager
-	ww    *commands.WerewolfManager
+	games      *commands.GameManager
+	ww         *commands.WerewolfManager
+	lottery    *commands.LotteryManager
+	loanVerify *commands.LoanVerifyManager
 
 	startedAt time.Time
 
 	downloadMu   sync.Mutex
 	downloadLast map[string]time.Time
+
+	robMu         sync.Mutex
+	robLast       map[string]time.Time
+	robTargetLast map[string]time.Time
 
 	stopOnce         sync.Once
 	stopCh           chan struct{}
@@ -78,12 +85,25 @@ func (b *bot) takeRestart() bool {
 // dihentikan lewat sinyal atau perintah owner.
 func Run() error {
 	cfg := config.Load(".env")
+	ownerState, modelState := "kosong", "kosong"
+	if guard.UserPart(cfg.OwnerNumber) != "" {
+		ownerState = "terisi"
+	}
+	if cfg.GeminiModel != "" {
+		modelState = "terisi"
+	}
+	fmt.Printf("[info] konfigurasi: OWNER_NUMBER=%s GEMINI_MODEL=%s\n", ownerState, modelState)
 
 	store, err := db.Open("ashveil.db")
 	if err != nil {
 		return fmt.Errorf("membuka database: %w", err)
 	}
 	defer store.Close()
+	mode, _ := store.GetSetting(settingMode)
+	if mode == "" {
+		mode = "public"
+	}
+	fmt.Println("[info] mode bot:", mode)
 
 	ctx := context.Background()
 	container, err := sqlstore.New(ctx, "sqlite", "file:whatsmeow.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(10000)", nil)
@@ -98,7 +118,7 @@ func Run() error {
 
 	client := whatsmeow.NewClient(device, nil)
 	aiClient := ai.New(cfg.GeminiAPIKey, cfg.GeminiModel)
-	aiClient.SetMenu(commands.MenuText())
+	aiClient.SetMenu(commands.MenuText("lengkap"))
 	aiClient.SetDataFile("data.md")
 	b := &bot{
 		cfg:          cfg,
@@ -108,10 +128,15 @@ func Run() error {
 		presence:     map[string]bool{},
 		games:        commands.NewGameManager(),
 		ww:           commands.NewWerewolfManager(),
+		lottery:      commands.NewLotteryManager(),
+		loanVerify:   commands.NewLoanVerifyManager(),
 		startedAt:    time.Now(),
 		downloadLast: map[string]time.Time{},
 		stopCh:       make(chan struct{}),
 	}
+	b.ensureDefaultAIPersonas()
+	aiClient.SetNames(b.aiNames())
+	aiClient.SetPersonalities(b.aiPersonalities())
 
 	client.AddEventHandler(b.handleEvent)
 
@@ -242,22 +267,56 @@ func (b *bot) flushReminders() {
 			fmt.Println("[error] hapus pengingat:", err)
 		}
 	}
+	b.flushOverdueLoans()
 }
 
 func (b *bot) handleMessage(evt *events.Message) {
 	defer func() {
 		if r := recover(); r != nil {
-			fmt.Println("[error] panic saat memproses pesan")
+			fmt.Println("[error] panic saat memproses pesan:", r)
+			fmt.Println(string(debug.Stack()))
 		}
 	}()
+	if evt.Info.IsFromMe && evt.Message != nil {
+		if cmd, _ := guard.ParseCommand(messageText(evt.Message)); cmd != "" {
+			fmt.Printf("[info] pesan fromMe diabaikan: cmd=.%s\n", cmd)
+		}
+	}
 	if err := b.processMessage(evt); err != nil {
-		fmt.Println("[error] proses pesan:", err)
+		cmd, _ := guard.ParseCommand(messageText(evt.Message))
+		fmt.Printf("[error] proses pesan (cmd=.%s): %v\n", cmd, err)
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if err := b.replyText(ctx, evt.Info.Chat, evt, genericError); err != nil {
 			fmt.Println("[error] kirim pesan error:", err)
 		}
 	}
+}
+
+func chatKind(isGroup bool, chat types.JID) string {
+	if isGroup {
+		return "grup"
+	}
+	return "pribadi/" + jidServer(chat)
+}
+
+func jidServer(j types.JID) string {
+	if j.IsEmpty() {
+		return "kosong"
+	}
+	if j.Server == "" {
+		return "kosong"
+	}
+	return j.Server
+}
+
+// senderInfo hanya memuat jenis server JID, bukan nomor, supaya aman di log.
+func senderInfo(info types.MessageInfo) string {
+	alt := jidServer(info.SenderAlt)
+	if info.SenderAlt.IsEmpty() {
+		alt = "tidak-ada"
+	}
+	return fmt.Sprintf("sender=%s alt=%s", jidServer(info.Sender), alt)
 }
 
 func (b *bot) processMessage(evt *events.Message) error {
@@ -276,6 +335,10 @@ func (b *bot) processMessage(evt *events.Message) error {
 		b.markRead(ctx, info)
 	}
 	if b.selfModeEnabled() && !b.isOwner(info) {
+		if cmd != "" {
+			fmt.Printf("[info] diabaikan: mode self dan pengirim bukan owner (cmd=.%s chat=%s %s)\n",
+				cmd, chatKind(isGroup, chat), senderInfo(info))
+		}
 		return nil
 	}
 
@@ -283,6 +346,8 @@ func (b *bot) processMessage(evt *events.Message) error {
 		if cmd != "afk" {
 			b.clearAFKIfSet(ctx, evt, chat, info)
 		}
+		fmt.Printf("[info] perintah .%s: chat=%s %s owner=%v\n",
+			cmd, chatKind(isGroup, chat), senderInfo(info), b.isOwner(info))
 		return b.handleCommand(ctx, evt, chat, isGroup, cmd, args, info)
 	}
 
@@ -315,7 +380,7 @@ func (b *bot) processMessage(evt *events.Message) error {
 
 	botUsers := b.botUserParts()
 	ci := contextInfo(msg)
-	clean, wake := guard.ExtractBotPrompt(text, b.cfg.NamaBot)
+	clean, calledName, wake := guard.ExtractBotPromptMatch(text, b.aiNames())
 	if !wake {
 		clean = strings.TrimSpace(mentionRe.ReplaceAllString(text, ""))
 	}
@@ -333,7 +398,7 @@ func (b *bot) processMessage(evt *events.Message) error {
 	}
 	actx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	answer, err := b.ai.AskWithProfile(actx, historyKey(info), clean, quotedText(ci), b.aiProfileFor(info))
+	answer, err := b.ai.AskWithProfileAs(actx, historyKey(info), clean, quotedText(ci), b.aiProfileFor(info), calledName)
 	if err != nil {
 		return err
 	}
@@ -345,7 +410,7 @@ func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types
 	case "ping":
 		return b.replyText(ctx, chat, evt, "pong")
 	case "menu":
-		return b.replyText(ctx, chat, evt, commands.MenuText())
+		return b.replyText(ctx, chat, evt, commands.MenuText(args))
 	case "help":
 		return b.handleHelp(ctx, evt, chat, args)
 	case "reset":
@@ -365,6 +430,10 @@ func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types
 		return b.handleRuntime(ctx, evt, chat)
 	case "owner":
 		return b.handleOwnerContact(ctx, evt, chat)
+	case "donasi", "donate", "saweria", "support":
+		return b.handleDonasi(ctx, evt, chat)
+	case "setsaweria", "setdonasi":
+		return b.handleSetSaweria(ctx, evt, chat, args)
 	case "afk":
 		return b.handleAFK(ctx, evt, chat, args)
 	case "ringkas":
@@ -391,6 +460,32 @@ func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types
 		return b.handlePeringkat(ctx, evt, chat)
 	case "redeem", "tebus":
 		return b.handleRedeem(ctx, evt, chat, args, info)
+	case "pinjam", "loan", "hutang":
+		return b.handlePinjam(ctx, evt, chat, args, info)
+	case "bayar", "cicil", "lunas", "bayarpinjam":
+		return b.handleBayar(ctx, evt, chat, args, info)
+	case "pinjaman", "kas", "kasbot", "cekpinjam":
+		return b.handlePinjaman(ctx, evt, chat, info)
+	case "invest", "investasi", "deposito", "dep":
+		return b.handleInvest(ctx, evt, chat, args, info)
+	case "tarikinvest", "cairinvest", "tarikdep", "cairkan":
+		return b.handleWithdrawInvest(ctx, evt, chat, info)
+	case "pasar", "market", "saham", "portofolio", "porto":
+		return b.handlePasar(ctx, evt, chat, info)
+	case "beli", "belisaham", "buy":
+		return b.handleBeli(ctx, evt, chat, args, info)
+	case "jual", "jualsaham", "sell":
+		return b.handleJual(ctx, evt, chat, args, info)
+	case "rampok", "rob", "copet", "maling":
+		return b.handleRampok(ctx, evt, chat, info, isGroup)
+	case "misi", "missions", "quest":
+		return b.handleMisi(ctx, evt, chat, args, info)
+	case "klaimmisi", "claimmisi":
+		return b.handleClaimMisi(ctx, evt, chat, info)
+	case "toko", "shop", "store":
+		return b.handleToko(ctx, evt, chat, args, info)
+	case "belitoko", "buyitem", "beligelar":
+		return b.handleBeliToko(ctx, evt, chat, args, info)
 	case "addkoin", "topup", "tambahkoin":
 		return b.handleAddCoins(ctx, evt, chat, args, info, isGroup)
 	case "buatredeem", "genredeem":
@@ -441,6 +536,10 @@ func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types
 		return b.handleAutoread(ctx, evt, chat, args)
 	case "aichat", "ai":
 		return b.handleAIChat(ctx, evt, chat, args)
+	case "setnamaai", "setainama", "ainama":
+		return b.handleAINames(ctx, evt, chat, args)
+	case "setpersonality", "setkepribadian", "persona", "setpersona":
+		return b.handleAIPersonality(ctx, evt, chat, args)
 	case "restart", "rs":
 		return b.handleRestart(ctx, evt, chat)
 	case "shutdown", "sd":
@@ -497,11 +596,14 @@ func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types
 		return b.handleKoin(ctx, evt, chat, args, info, isGroup)
 	case "werewolf", "ww":
 		return b.handleWerewolf(ctx, evt, chat, args, info, isGroup)
+	case "lotere", "lottery", "undian":
+		return b.handleLotere(ctx, evt, chat, args, info, isGroup)
 	default:
 		// perintah tak dikenal: di pribadi beri petunjuk, di grup diam saja
 		if !isGroup {
 			return b.replyText(ctx, chat, evt, "Perintah tidak dikenal. Ketik .menu untuk lihat daftar perintah.")
 		}
+		fmt.Printf("[info] perintah tidak dikenal di grup: .%s\n", cmd)
 		return nil
 	}
 }

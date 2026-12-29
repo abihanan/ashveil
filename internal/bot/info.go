@@ -2,26 +2,36 @@ package bot
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 
+	"ashveil/internal/config"
 	"ashveil/internal/guard"
 )
 
 const (
-	settingMode     = "mode"
-	settingAutoread = "autoread"
-	settingAIChat   = "aichat"
-	settingPackname = "packname"
-	settingAuthor   = "author"
+	settingMode            = "mode"
+	settingAutoread        = "autoread"
+	settingAIChat          = "aichat"
+	settingAINames         = "ainames"
+	settingAIPersonalities = "aipersonalities"
+	settingPackname        = "packname"
+	settingAuthor          = "author"
+
+	maxAINames            = 5
+	maxAINameRunes        = 20
+	maxAIPersonalityRunes = 300
 )
 
 func wibLocation() *time.Location {
@@ -29,7 +39,42 @@ func wibLocation() *time.Location {
 }
 
 func (b *bot) isOwner(info types.MessageInfo) bool {
-	return guard.IsOwner(senderUserParts(info), b.cfg.OwnerNumber)
+	owner := guard.UserPart(b.cfg.OwnerNumber)
+	if owner == "" {
+		return false
+	}
+	cands := []types.JID{info.Sender, info.SenderAlt}
+	// di chat pribadi, lawan bicara adalah pengirim; ini juga menutup kasus
+	// pesan @lid yang tidak membawa SenderAlt berisi nomor owner.
+	if !info.IsGroup && info.Chat.Server != types.GroupServer {
+		cands = append(cands, info.Chat)
+	}
+	var resolve func(types.JID) (types.JID, error)
+	if b.client != nil && b.client.Store != nil && b.client.Store.LIDs != nil {
+		resolve = func(j types.JID) (types.JID, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			return b.client.Store.LIDs.GetPNForLID(ctx, j.ToNonAD())
+		}
+	}
+	return ownerMatchesJIDs(cands, owner, resolve)
+}
+
+func ownerMatchesJIDs(cands []types.JID, owner string, pnForLID func(types.JID) (types.JID, error)) bool {
+	for _, j := range cands {
+		if j.IsEmpty() {
+			continue
+		}
+		if guard.UserPart(j.String()) == owner {
+			return true
+		}
+		if j.Server == types.HiddenUserServer && pnForLID != nil {
+			if pn, err := pnForLID(j); err == nil && guard.UserPart(pn.String()) == owner {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (b *bot) selfModeEnabled() bool {
@@ -55,6 +100,202 @@ func (b *bot) aiChatEnabled() bool {
 // aiChatAllowed menggabungkan saklar owner dan pengaturan grup "ai".
 func (b *bot) aiChatAllowed(chat types.JID, isGroup bool) bool {
 	return b.aiChatEnabled() && b.groupCategoryOn(chat, isGroup, "ai")
+}
+
+func (b *bot) defaultAIName() string {
+	if n := strings.TrimSpace(b.cfg.NamaBot); n != "" {
+		return n
+	}
+	return config.DefaultNamaBot
+}
+
+// normalizeAINames merapikan daftar nama AI (dipisah koma/titik koma/baris baru),
+// membuang duplikat tanpa peduli huruf besar-kecil, dan membatasi jumlahnya.
+func normalizeAINames(raw string) ([]string, error) {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ';' || r == '\n' || r == '\r'
+	})
+	out := make([]string, 0, len(parts))
+	seen := map[string]bool{}
+	for _, p := range parts {
+		name := strings.Join(strings.Fields(p), " ")
+		if name == "" {
+			continue
+		}
+		if strings.HasPrefix(name, ".") {
+			return nil, fmt.Errorf("nama AI tidak boleh diawali titik")
+		}
+		if utf8.RuneCountInString(name) > maxAINameRunes {
+			return nil, fmt.Errorf("nama AI maksimal %d karakter", maxAINameRunes)
+		}
+		hasWord := false
+		for _, r := range name {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				hasWord = true
+				break
+			}
+		}
+		if !hasWord {
+			return nil, fmt.Errorf("nama AI harus memuat huruf atau angka")
+		}
+		key := strings.ToLower(name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, name)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("nama AI kosong")
+	}
+	if len(out) > maxAINames {
+		return nil, fmt.Errorf("maksimal %d nama AI", maxAINames)
+	}
+	return out, nil
+}
+
+// aiNames mengembalikan nama AI aktif; default-nya NAMABOT.
+func (b *bot) aiNames() []string {
+	if b.db != nil {
+		v, err := b.db.GetSetting(settingAINames)
+		if err != nil {
+			fmt.Println("[error] baca setting ainames:", err)
+		} else if names, nerr := normalizeAINames(v); nerr == nil {
+			return names
+		}
+	}
+	return []string{b.defaultAIName()}
+}
+
+func normalizePersonalityText(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// aiPersonalities membaca peta nama AI (huruf kecil) -> kepribadian.
+func (b *bot) aiPersonalities() map[string]string {
+	out := map[string]string{}
+	if b.db == nil {
+		return out
+	}
+	raw, err := b.db.GetSetting(settingAIPersonalities)
+	if err != nil {
+		fmt.Println("[error] baca setting aipersonalities:", err)
+		return out
+	}
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return out
+	}
+	var stored map[string]string
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		fmt.Println("[error] format setting aipersonalities rusak:", err)
+		return out
+	}
+	for k, v := range stored {
+		key := strings.ToLower(strings.TrimSpace(k))
+		val := normalizePersonalityText(v)
+		if key != "" && val != "" {
+			out[key] = val
+		}
+	}
+	return out
+}
+
+func cleanPersonalities(items map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range items {
+		key := strings.ToLower(strings.TrimSpace(k))
+		val := normalizePersonalityText(v)
+		if key != "" && val != "" {
+			out[key] = val
+		}
+	}
+	return out
+}
+
+func (b *bot) saveAIPersonalities(items map[string]string) error {
+	clean := cleanPersonalities(items)
+	if len(clean) == 0 {
+		return b.db.SetSetting(settingAIPersonalities, "")
+	}
+	data, err := json.Marshal(clean)
+	if err != nil {
+		return err
+	}
+	return b.db.SetSetting(settingAIPersonalities, string(data))
+}
+
+func (b *bot) applyAIPersonalities(items map[string]string) {
+	if b.ai != nil {
+		b.ai.SetPersonalities(items)
+	}
+}
+
+var defaultAIPersonalities = map[string]string{
+	"ashveil": "Detektif tajam dan tenang ala Honkai: Star Rail. Suka menganalisis detail, logis, agak misterius, dan sesekali menyelipkan pengamatan cerdas layaknya penyelidik kasus.",
+	"jarvis":  "Asisten AI elegan, sopan, dan presisi ala J.A.R.V.I.S. dari Iron Man. Berbicara rapi dengan humor kering khas Inggris, sigap membantu, dan memanggil pengguna dengan hormat (mis. Tuan/Nona/Bos).",
+}
+
+// ensureDefaultAIPersonas mengisi nama (Ashveil, Jarvis) dan kepribadian bawaan
+// jika belum pernah diatur di database.
+func (b *bot) ensureDefaultAIPersonas() {
+	if b.db == nil {
+		return
+	}
+	if v, err := b.db.GetSetting(settingAINames); err == nil && strings.TrimSpace(v) == "" {
+		if err := b.db.SetSetting(settingAINames, "Ashveil,Jarvis"); err != nil {
+			fmt.Println("[error] simpan nama AI default:", err)
+		}
+	}
+	if v, err := b.db.GetSetting(settingAIPersonalities); err == nil && strings.TrimSpace(v) == "" {
+		if err := b.saveAIPersonalities(defaultAIPersonalities); err != nil {
+			fmt.Println("[error] simpan kepribadian AI default:", err)
+		}
+	}
+}
+
+// prunePersonalities membuang kepribadian untuk nama yang sudah tidak aktif.
+func prunePersonalities(items map[string]string, names []string) map[string]string {
+	keep := make(map[string]bool, len(names))
+	for _, n := range names {
+		keep[strings.ToLower(strings.TrimSpace(n))] = true
+	}
+	out := make(map[string]string, len(items))
+	for k, v := range items {
+		if keep[k] {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// matchAINamePrefix mencocokkan nama AI di awal argumen (bisa terdiri dari
+// beberapa kata) dan mengembalikan sisa teks setelahnya.
+func matchAINamePrefix(raw string, names []string) (string, string) {
+	trimmed := strings.TrimSpace(raw)
+	runes := []rune(trimmed)
+	best := ""
+	bestLen := 0
+	for _, n := range names {
+		nr := []rune(strings.TrimSpace(n))
+		if len(nr) == 0 || len(nr) > len(runes) {
+			continue
+		}
+		if !strings.EqualFold(string(runes[:len(nr)]), string(nr)) {
+			continue
+		}
+		if len(nr) < len(runes) && !unicode.IsSpace(runes[len(nr)]) {
+			continue
+		}
+		if len(nr) > bestLen {
+			best = strings.TrimSpace(n)
+			bestLen = len(nr)
+		}
+	}
+	if best == "" {
+		return "", ""
+	}
+	return best, strings.TrimSpace(string(runes[bestLen:]))
 }
 
 func (b *bot) markRead(ctx context.Context, info types.MessageInfo) {
@@ -225,4 +466,67 @@ func (b *bot) handleRingkas(ctx context.Context, evt *events.Message, chat types
 		return err
 	}
 	return b.replyText(ctx, chat, evt, answer)
+}
+
+const settingSaweriaURL = "saweria_url"
+
+func (b *bot) saweriaURL() string {
+	if b.db != nil {
+		if v, err := b.db.GetSetting(settingSaweriaURL); err == nil && strings.TrimSpace(v) != "" {
+			if u, nerr := commands.NormalizeSaweriaURL(v); nerr == nil {
+				return u
+			}
+		}
+	}
+	if strings.TrimSpace(b.cfg.SaweriaURL) != "" {
+		if u, err := commands.NormalizeSaweriaURL(b.cfg.SaweriaURL); err == nil {
+			return u
+		}
+	}
+	return ""
+}
+
+func (b *bot) handleDonasi(ctx context.Context, evt *events.Message, chat types.JID) error {
+	url := b.saweriaURL()
+	if url == "" {
+		msg := "Link donasi Saweria belum diatur oleh owner."
+		if b.isOwner(evt.Info) {
+			msg += "\nAtur dengan: .setsaweria <link_atau_username>"
+		}
+		return b.replyText(ctx, chat, evt, msg)
+	}
+	caption := fmt.Sprintf("☕ *Dukung Bot %s via Saweria*\nTerima kasih buat kamu yang mau bantu biaya server & pengembangan bot!\n\n🔗 %s\n(Scan QR di atas atau klik link di bawahnya)", b.defaultAIName(), url)
+	png, err := commands.MakeQR(url)
+	if err != nil {
+		return b.replyText(ctx, chat, evt, caption)
+	}
+	return b.sendImage(ctx, chat, evt, png, "image/png", caption, false)
+}
+
+func (b *bot) handleSetSaweria(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+	if !b.isOwner(evt.Info) {
+		return nil
+	}
+	raw := strings.TrimSpace(args)
+	if raw == "" {
+		cur := b.saweriaURL()
+		if cur == "" {
+			cur = "(belum diatur)"
+		}
+		return b.replyText(ctx, chat, evt, "Link Saweria sekarang: "+cur+"\nPakai: .setsaweria <https://saweria.co/username | username> atau .setsaweria reset")
+	}
+	if strings.EqualFold(raw, "reset") || strings.EqualFold(raw, "hapus") {
+		if err := b.db.SetSetting(settingSaweriaURL, ""); err != nil {
+			return err
+		}
+		return b.replyText(ctx, chat, evt, "Link Saweria di database dihapus.")
+	}
+	u, err := commands.NormalizeSaweriaURL(raw)
+	if err != nil {
+		return b.replyText(ctx, chat, evt, err.Error())
+	}
+	if err := b.db.SetSetting(settingSaweriaURL, u); err != nil {
+		return err
+	}
+	return b.replyText(ctx, chat, evt, "Link Saweria disimpan: "+u)
 }

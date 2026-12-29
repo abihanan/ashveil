@@ -86,3 +86,49 @@ func TestExtractBotPrompt(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractBotPrompts(t *testing.T) {
+	names := []string{"Ashveil", "Nova", "Ash Veil"}
+	cases := []struct {
+		text, want string
+		ok         bool
+	}{
+		{"Nova, lihat menu", "lihat menu", true},
+		{"halo ashveil dan nova", "halo dan", true},
+		{"@Nova tolong jelaskan", "tolong jelaskan", true},
+		{"Ash Veil, apa kabar?", "apa kabar?", true},
+		{"halo nova2", "", false},
+		{"tanpa nama bot", "", false},
+		{"", "", false},
+	}
+	for _, c := range cases {
+		got, ok := ExtractBotPrompts(c.text, names)
+		if ok != c.ok || (ok && got != c.want) {
+			t.Errorf("ExtractBotPrompts(%q) = (%q, %v), mau (%q, %v)", c.text, got, ok, c.want, c.ok)
+		}
+	}
+	if got, ok := ExtractBotPrompts("halo Nova", []string{"", "  "}); ok || got != "" {
+		t.Errorf("nama kosong harus false, dapat (%q, %v)", got, ok)
+	}
+}
+
+func TestExtractBotPromptMatch(t *testing.T) {
+	names := []string{"Ashveil", "Nova", "Ash Veil"}
+	cases := []struct {
+		text, wantClean, wantName string
+		ok                        bool
+	}{
+		{"Nova, lihat menu", "lihat menu", "Nova", true},
+		{"halo ashveil dan nova", "halo dan", "Ashveil", true},
+		{"@NOVA tolong", "tolong", "Nova", true},
+		{"Ash Veil, apa kabar?", "apa kabar?", "Ash Veil", true},
+		{"tanpa nama bot", "", "", false},
+	}
+	for _, c := range cases {
+		clean, name, ok := ExtractBotPromptMatch(c.text, names)
+		if ok != c.ok || clean != c.wantClean || name != c.wantName {
+			t.Errorf("ExtractBotPromptMatch(%q) = (%q, %q, %v), mau (%q, %q, %v)",
+				c.text, clean, name, ok, c.wantClean, c.wantName, c.ok)
+		}
+	}
+}

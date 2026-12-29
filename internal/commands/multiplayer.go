@@ -47,6 +47,7 @@ type BlackjackTableResult struct {
 	OK       bool
 	Credits  []CoinCredit
 	Outcomes []PlayerOutcome
+	HouseWin int64
 }
 
 func bjTableKey(chatKey string) string { return "bjtable:" + chatKey }
@@ -423,6 +424,7 @@ func (g *GameManager) bjTableSettleLocked(chatKey string, t *blackjackTable) Bla
 	sb.WriteString(bjDealerFullLine(t))
 	var credits []CoinCredit
 	var outcomes []PlayerOutcome
+	var houseWin int64
 	for _, p := range t.Players {
 		pv := HandValue(p.Cards)
 		var payout int64
@@ -458,10 +460,13 @@ func (g *GameManager) bjTableSettleLocked(chatKey string, t *blackjackTable) Bla
 		if payout > 0 {
 			credits = append(credits, CoinCredit{ID: p.ID, Amount: payout})
 		}
+		if outcome == "loss" {
+			houseWin += p.Bet
+		}
 		outcomes = append(outcomes, PlayerOutcome{ID: p.ID, Result: outcome})
 	}
 	delete(g.states, bjTableKey(chatKey))
-	return BlackjackTableResult{Text: strings.TrimSpace(sb.String()), OK: true, Credits: credits, Outcomes: outcomes}
+	return BlackjackTableResult{Text: strings.TrimSpace(sb.String()), OK: true, Credits: credits, Outcomes: outcomes, HouseWin: houseWin}
 }
 
 // --- PvP taruhan antar pemain ---

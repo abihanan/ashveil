@@ -52,6 +52,51 @@ func TestAskSendsRequestAndReadsAnswer(t *testing.T) {
 	}
 }
 
+func TestSystemPromptNames(t *testing.T) {
+	c := New("kunci", "model")
+	if got := c.systemPrompt(); !strings.HasPrefix(got, "Namamu Ashveil, asisten AI") {
+		t.Errorf("default prompt = %q", got)
+	}
+	c.SetNames([]string{"Nova"})
+	if got := c.systemPrompt(); !strings.HasPrefix(got, "Namamu Nova, asisten AI") {
+		t.Errorf("satu nama = %q", got)
+	}
+	c.SetNames([]string{"Nova", "Ashveil"})
+	if got := c.systemPrompt(); !strings.HasPrefix(got, "Namamu Nova, asisten AI") {
+		t.Errorf("dua nama tanpa panggilan = %q", got)
+	}
+	if got := c.systemPromptFor("Ashveil"); !strings.HasPrefix(got, "Namamu Ashveil, asisten AI") {
+		t.Errorf("dipanggil Ashveil = %q", got)
+	}
+	c.SetNames(nil)
+	if got := c.systemPrompt(); !strings.HasPrefix(got, "Namamu Ashveil, asisten AI") {
+		t.Errorf("reset nama = %q", got)
+	}
+}
+
+func TestSystemPromptPersonality(t *testing.T) {
+	c := New("kunci", "model")
+	c.SetNames([]string{"Nova", "Ashveil"})
+	c.SetPersonalities(map[string]string{"nova": "ceria dan suka bercanda", "ashveil": "tenang dan formal"})
+
+	if got := c.systemPromptFor("Nova"); !strings.HasPrefix(got, "Namamu Nova, asisten AI") || !strings.Contains(got, "ceria dan suka bercanda") {
+		t.Errorf("prompt Nova = %q", got)
+	}
+	if got := c.systemPromptFor("ashveil"); !strings.HasPrefix(got, "Namamu ashveil, asisten AI") || !strings.Contains(got, "tenang dan formal") {
+		t.Errorf("prompt Ashveil = %q", got)
+	}
+	if got := c.systemPromptFor(""); !strings.HasPrefix(got, "Namamu Nova, asisten AI") || !strings.Contains(got, "ceria dan suka bercanda") {
+		t.Errorf("prompt default harus pakai nama pertama = %q", got)
+	}
+	if got := c.systemPromptFor("Lain"); strings.Contains(got, "Kepribadianmu") {
+		t.Errorf("nama tanpa kepribadian tidak boleh dapat persona: %q", got)
+	}
+	c.SetPersonalities(nil)
+	if got := c.systemPromptFor("Nova"); strings.Contains(got, "Kepribadianmu") {
+		t.Errorf("persona kosong tidak boleh muncul: %q", got)
+	}
+}
+
 func TestAskWithProfile(t *testing.T) {
 	var gotBody apiRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

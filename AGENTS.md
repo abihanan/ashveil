@@ -24,7 +24,7 @@ internal/bot/            koneksi WhatsApp, routing pesan, semua handler command
   afk.go                 AFK dan notifikasi mention
   economy.go             saldo/daily/transfer/peringkat + hadiah game
   downloader.go          .download via yt-dlp (batas ukuran, jeda, URL aman)
-  owner.go               mode, autoread, aichat, restart, shutdown, backup, block, leave, status
+  owner.go               mode, autoread, aichat, setnamaai, setpersonality, restart, shutdown, backup, block, leave, status
   games.go               handler semua game + werewolf (peran lewat chat pribadi)
   casino.go              game judi: blackjack (solo & meja grup), slot, roulette, dadu, koin
   pvp.go                 .tanding: taruhan PvP suit/koin/dadu antar pemain di grup
@@ -55,10 +55,12 @@ Ikuti struktur ini. Logika murni command baru masuk `internal/commands/` beserta
 ## Aturan bot
 - Abaikan pesan `fromMe`
 - Bot terbuka untuk semua chat (tanpa allowlist)
-- Di grup, AI menjawab saat di-tag, di-reply, atau nama bot (`NAMABOT`, default `Ashveil`) disebut sebagai kata utuh (case-insensitive); nama bot dibuang dari prompt (perhatikan ID `@lid`)
+- Di grup, AI menjawab saat di-tag, di-reply, atau nama bot (`NAMABOT`, default `Ashveil`, bisa lebih dari satu lewat `.setnamaai`, maks. 5) disebut sebagai kata utuh (case-insensitive); semua nama bot dibuang dari prompt (perhatikan ID `@lid`)
 - Tanpa jeda dan batas harian dulu; bisa ditambah nanti
 - Command pemilik memeriksa pengirim, bukan chat (perhatikan ID `@lid`); selain owner diam
 - `.aichat on/off` (owner) mengatur global dan otomatis mengumumkan status AI ke semua grup; `.groupsettings ai on/off` hanya berlaku di grup itu
+- `.setnamaai <nama1>, <nama2>` (owner) mengganti nama AI di prompt dan wake-word grup; `.setnamaai reset` kembali ke `NAMABOT`
+- `.setpersonality <nama> <kepribadian>` (owner) mengatur kepribadian per nama AI; saat nama itu dipanggil, prompt memakai nama + kepribadiannya (tanpa nama = nama pertama); `<nama> hapus` menghapus satu, `reset` menghapus semua; nama yang dihapus dari `.setnamaai` ikut dibuang kepribadiannya
 - Aksi grup: hanya di chat grup; pengirim harus admin grup atau `OWNER_NUMBER`; bot harus admin grup; kalau syarat tidak terpenuhi, balas pesan jelas
 - Transfer koin harus atomik; tolak jumlah negatif atau melebihi saldo
 - Tidak mengirim pesan duluan selain pengingat dan pengumuman owner (`.announce`)

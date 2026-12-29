@@ -15,6 +15,13 @@ var (
 	ErrRedeemNotFound    = errors.New("kode redeem tidak ditemukan")
 	ErrRedeemExhausted   = errors.New("kode redeem sudah habis")
 	ErrRedeemAlreadyUsed = errors.New("kode redeem sudah dipakai pengguna ini")
+	ErrPoolInsufficient  = errors.New("kas pinjaman bot tidak mencukupi")
+	ErrLoanActive        = errors.New("masih ada pinjaman aktif")
+	ErrLoanNotFound      = errors.New("tidak ada pinjaman aktif")
+	ErrInvestActive      = errors.New("masih ada investasi aktif")
+	ErrInvestNotFound    = errors.New("tidak ada investasi aktif")
+	ErrInsufficientAsset = errors.New("jumlah aset tidak mencukupi")
+	ErrItemOwned         = errors.New("item sudah dimiliki")
 )
 
 type DB struct {
@@ -67,6 +74,44 @@ type RedeemCode struct {
 	MaxUses   int
 	UsedCount int
 	CreatedAt int64
+}
+
+type Loan struct {
+	UserID         string
+	Principal      int64
+	TotalDue       int64
+	Paid           int64
+	BorrowedAt     int64
+	DueAt          int64
+	PenaltyDays    int
+	LastRemindedAt int64
+	ChatJID        string
+}
+
+type Investment struct {
+	UserID    string
+	Principal int64
+	Profit    int64
+	CreatedAt int64
+	MatureAt  int64
+}
+
+type Holding struct {
+	UserID    string
+	Asset     string
+	Units     int64
+	CostBasis int64
+}
+
+type MissionProgress struct {
+	Mission  string
+	Progress int
+	Claimed  bool
+}
+
+type MissionReward struct {
+	Target int
+	Reward int64
 }
 
 const schema = `
@@ -128,6 +173,49 @@ CREATE TABLE IF NOT EXISTS redeem_uses (
 	used_at INTEGER NOT NULL,
 	PRIMARY KEY (code, user_id)
 );
+CREATE TABLE IF NOT EXISTS bot_pool (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	coins INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS loans (
+	user_id TEXT PRIMARY KEY,
+	principal INTEGER NOT NULL,
+	total_due INTEGER NOT NULL,
+	paid INTEGER NOT NULL DEFAULT 0,
+	borrowed_at INTEGER NOT NULL,
+	due_at INTEGER NOT NULL,
+	penalty_days INTEGER NOT NULL DEFAULT 0,
+	last_reminded_at INTEGER NOT NULL DEFAULT 0,
+	chat_jid TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS investments (
+	user_id TEXT PRIMARY KEY,
+	principal INTEGER NOT NULL,
+	profit INTEGER NOT NULL,
+	created_at INTEGER NOT NULL,
+	mature_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS market_holdings (
+	user_id TEXT NOT NULL,
+	asset TEXT NOT NULL,
+	units INTEGER NOT NULL DEFAULT 0,
+	cost_basis INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (user_id, asset)
+);
+CREATE TABLE IF NOT EXISTS daily_missions (
+	user_id TEXT NOT NULL,
+	date TEXT NOT NULL,
+	mission TEXT NOT NULL,
+	progress INTEGER NOT NULL DEFAULT 0,
+	claimed INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (user_id, date, mission)
+);
+CREATE TABLE IF NOT EXISTS user_items (
+	user_id TEXT NOT NULL,
+	item TEXT NOT NULL,
+	expires_at INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (user_id, item)
+);
 `
 
 func Open(path string) (*DB, error) {
@@ -139,6 +227,14 @@ func Open(path string) (*DB, error) {
 	if _, err := d.Exec(schema); err != nil {
 		d.Close()
 		return nil, err
+	}
+	for _, stmt := range []string{
+		`ALTER TABLE loans ADD COLUMN penalty_days INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE loans ADD COLUMN last_reminded_at INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE loans ADD COLUMN chat_jid TEXT NOT NULL DEFAULT ''`,
+	} {
+		// Abaikan error jika kolom sudah ada pada database lama.
+		_, _ = d.Exec(stmt)
 	}
 	return &DB{sql: d}, nil
 }
@@ -568,4 +664,717 @@ func (db *DB) TopWallets(limit int) ([]Wallet, error) {
 		out = append(out, w)
 	}
 	return out, rows.Err()
+}
+
+func (db *DB) BotPool() (int64, error) {
+	var coins int64
+	err := db.sql.QueryRow(`SELECT coins FROM bot_pool WHERE id = 1`).Scan(&coins)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return coins, err
+}
+
+func (db *DB) AddBotPool(amount int64) error {
+	if amount <= 0 {
+		return ErrInvalidAmount
+	}
+	_, err := db.sql.Exec(`INSERT INTO bot_pool (id, coins) VALUES (1, ?)
+		ON CONFLICT(id) DO UPDATE SET coins = coins + excluded.coins`, amount)
+	return err
+}
+
+func (db *DB) GetLoan(userID string) (Loan, bool, error) {
+	l := Loan{UserID: userID}
+	err := db.sql.QueryRow(`SELECT principal, total_due, paid, borrowed_at, due_at, penalty_days, last_reminded_at, chat_jid FROM loans WHERE user_id = ?`, userID).
+		Scan(&l.Principal, &l.TotalDue, &l.Paid, &l.BorrowedAt, &l.DueAt, &l.PenaltyDays, &l.LastRemindedAt, &l.ChatJID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return l, false, nil
+	}
+	if err != nil {
+		return Loan{}, false, err
+	}
+	return l, true, nil
+}
+
+func (db *DB) SetLoanChatJID(userID, chatJID string) error {
+	_, err := db.sql.Exec(`UPDATE loans SET chat_jid = ? WHERE user_id = ?`, chatJID, userID)
+	return err
+}
+
+const loanDayMs int64 = 24 * 3600 * 1000
+
+// ApplyLoanPenalty menambahkan denda +5% per hari telat (maks. 10 hari) secara atomik.
+func (db *DB) ApplyLoanPenalty(userID string, nowMs int64) (Loan, bool, int64, error) {
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return Loan{}, false, 0, err
+	}
+	defer tx.Rollback()
+
+	l := Loan{UserID: userID}
+	err = tx.QueryRow(`SELECT principal, total_due, paid, borrowed_at, due_at, penalty_days, last_reminded_at, chat_jid FROM loans WHERE user_id = ?`, userID).
+		Scan(&l.Principal, &l.TotalDue, &l.Paid, &l.BorrowedAt, &l.DueAt, &l.PenaltyDays, &l.LastRemindedAt, &l.ChatJID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return l, false, 0, nil
+	}
+	if err != nil {
+		return Loan{}, false, 0, err
+	}
+	if nowMs <= l.DueAt {
+		return l, true, 0, nil
+	}
+	daysLate := int((nowMs - l.DueAt) / loanDayMs)
+	if daysLate > 10 {
+		daysLate = 10
+	}
+	if daysLate <= l.PenaltyDays {
+		return l, true, 0, nil
+	}
+	var addedTotal int64
+	for d := l.PenaltyDays; d < daysLate; d++ {
+		rem := l.TotalDue - l.Paid
+		if rem <= 0 {
+			break
+		}
+		pen := rem * 5 / 100
+		if pen < 1 {
+			pen = 1
+		}
+		l.TotalDue += pen
+		addedTotal += pen
+	}
+	l.PenaltyDays = daysLate
+	if _, err := tx.Exec(`UPDATE loans SET total_due = ?, penalty_days = ? WHERE user_id = ?`, l.TotalDue, l.PenaltyDays, userID); err != nil {
+		return Loan{}, false, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Loan{}, false, 0, err
+	}
+	return l, true, addedTotal, nil
+}
+
+// CollectOverdueLoan memotong otomatis pemasukan pengguna untuk melunasi pinjaman yang telat.
+func (db *DB) CollectOverdueLoan(userID string, maxTake, nowMs int64) (collected, remaining int64, err error) {
+	if maxTake <= 0 {
+		return 0, 0, nil
+	}
+	if _, _, _, err := db.ApplyLoanPenalty(userID, nowMs); err != nil {
+		return 0, 0, err
+	}
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback()
+
+	var totalDue, paid, dueAt int64
+	err = tx.QueryRow(`SELECT total_due, paid, due_at FROM loans WHERE user_id = ?`, userID).
+		Scan(&totalDue, &paid, &dueAt)
+	if errors.Is(err, sql.ErrNoRows) || nowMs <= dueAt {
+		return 0, 0, nil
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	owed := totalDue - paid
+	if owed <= 0 {
+		_, _ = tx.Exec(`DELETE FROM loans WHERE user_id = ?`, userID)
+		return 0, 0, tx.Commit()
+	}
+
+	var bal int64
+	_ = tx.QueryRow(`SELECT COALESCE((SELECT coins FROM wallets WHERE user_id = ?), 0)`, userID).Scan(&bal)
+	take := owed
+	if maxTake < take {
+		take = maxTake
+	}
+	if bal < take {
+		take = bal
+	}
+	if take <= 0 {
+		return 0, owed, nil
+	}
+
+	if _, err := tx.Exec(`UPDATE wallets SET coins = coins - ? WHERE user_id = ? AND coins >= ?`, take, userID, take); err != nil {
+		return 0, 0, err
+	}
+	if _, err := tx.Exec(`INSERT INTO bot_pool (id, coins) VALUES (1, ?)
+		ON CONFLICT(id) DO UPDATE SET coins = coins + excluded.coins`, take); err != nil {
+		return 0, 0, err
+	}
+	remaining = owed - take
+	if remaining <= 0 {
+		if _, err := tx.Exec(`DELETE FROM loans WHERE user_id = ?`, userID); err != nil {
+			return 0, 0, err
+		}
+		remaining = 0
+	} else {
+		if _, err := tx.Exec(`UPDATE loans SET paid = paid + ? WHERE user_id = ?`, take, userID); err != nil {
+			return 0, 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, err
+	}
+	return take, remaining, nil
+}
+
+func (db *DB) DueLoans(nowMs int64) ([]Loan, error) {
+	cutoff := nowMs - loanDayMs
+	rows, err := db.sql.Query(`SELECT user_id, principal, total_due, paid, borrowed_at, due_at, penalty_days, last_reminded_at, chat_jid
+		FROM loans WHERE due_at <= ? AND chat_jid != '' AND (last_reminded_at = 0 OR last_reminded_at <= ?)`, nowMs, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Loan
+	for rows.Next() {
+		var l Loan
+		if err := rows.Scan(&l.UserID, &l.Principal, &l.TotalDue, &l.Paid, &l.BorrowedAt, &l.DueAt, &l.PenaltyDays, &l.LastRemindedAt, &l.ChatJID); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+func (db *DB) MarkLoanReminded(userID string, nowMs int64) error {
+	_, err := db.sql.Exec(`UPDATE loans SET last_reminded_at = ? WHERE user_id = ?`, nowMs, userID)
+	return err
+}
+
+// BorrowCoins meminjamkan koin dari kas bot ke dompet pengguna secara atomik.
+func (db *DB) BorrowCoins(userID string, amount, totalDue, now, dueAt int64) (int64, error) {
+	if amount <= 0 || totalDue < amount {
+		return 0, ErrInvalidAmount
+	}
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	var exists int
+	err = tx.QueryRow(`SELECT 1 FROM loans WHERE user_id = ?`, userID).Scan(&exists)
+	if err == nil {
+		return 0, ErrLoanActive
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+
+	res, err := tx.Exec(`UPDATE bot_pool SET coins = coins - ? WHERE id = 1 AND coins >= ?`, amount, amount)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if n == 0 {
+		return 0, ErrPoolInsufficient
+	}
+
+	if _, err := tx.Exec(`INSERT INTO loans (user_id, principal, total_due, paid, borrowed_at, due_at) VALUES (?, ?, ?, 0, ?, ?)`,
+		userID, amount, totalDue, now, dueAt); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`INSERT INTO wallets (user_id, coins, last_daily) VALUES (?, ?, '')
+		ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`, userID, amount); err != nil {
+		return 0, err
+	}
+	var balance int64
+	if err := tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, userID).Scan(&balance); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return balance, nil
+}
+
+// RepayLoan membayar sebagian atau seluruh pinjaman secara atomik dan mengembalikan
+// koin ke kas bot. Jika amount <= 0, seluruh sisa hutang dilunasi.
+func (db *DB) RepayLoan(userID string, amount int64) (paidNow, remaining, newBalance int64, err error) {
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	defer tx.Rollback()
+
+	var totalDue, paid int64
+	err = tx.QueryRow(`SELECT total_due, paid FROM loans WHERE user_id = ?`, userID).Scan(&totalDue, &paid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, 0, ErrLoanNotFound
+	}
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	owed := totalDue - paid
+	if owed <= 0 {
+		owed = 0
+	}
+	pay := owed
+	if amount > 0 && amount < owed {
+		pay = amount
+	}
+	if pay <= 0 {
+		if _, err := tx.Exec(`DELETE FROM loans WHERE user_id = ?`, userID); err != nil {
+			return 0, 0, 0, err
+		}
+		var bal int64
+		_ = tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, userID).Scan(&bal)
+		return 0, 0, bal, tx.Commit()
+	}
+
+	res, err := tx.Exec(`UPDATE wallets SET coins = coins - ? WHERE user_id = ? AND coins >= ?`, pay, userID, pay)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	if n == 0 {
+		return 0, 0, 0, ErrInsufficient
+	}
+
+	if _, err := tx.Exec(`INSERT INTO bot_pool (id, coins) VALUES (1, ?)
+		ON CONFLICT(id) DO UPDATE SET coins = coins + excluded.coins`, pay); err != nil {
+		return 0, 0, 0, err
+	}
+
+	remaining = owed - pay
+	if remaining <= 0 {
+		if _, err := tx.Exec(`DELETE FROM loans WHERE user_id = ?`, userID); err != nil {
+			return 0, 0, 0, err
+		}
+		remaining = 0
+	} else {
+		if _, err := tx.Exec(`UPDATE loans SET paid = paid + ? WHERE user_id = ?`, pay, userID); err != nil {
+			return 0, 0, 0, err
+		}
+	}
+
+	if err := tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, userID).Scan(&newBalance); err != nil {
+		return 0, 0, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, 0, err
+	}
+	return pay, remaining, newBalance, nil
+}
+
+func (db *DB) GetInvestment(userID string) (Investment, bool, error) {
+	inv := Investment{UserID: userID}
+	err := db.sql.QueryRow(`SELECT principal, profit, created_at, mature_at FROM investments WHERE user_id = ?`, userID).
+		Scan(&inv.Principal, &inv.Profit, &inv.CreatedAt, &inv.MatureAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return inv, false, nil
+	}
+	if err != nil {
+		return Investment{}, false, err
+	}
+	return inv, true, nil
+}
+
+// CreateInvestment mengunci koin pengguna ke kas bot secara atomik.
+func (db *DB) CreateInvestment(userID string, amount, profit, now, matureAt int64) (int64, error) {
+	if amount <= 0 || profit < 0 {
+		return 0, ErrInvalidAmount
+	}
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	var exists int
+	err = tx.QueryRow(`SELECT 1 FROM investments WHERE user_id = ?`, userID).Scan(&exists)
+	if err == nil {
+		return 0, ErrInvestActive
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+
+	res, err := tx.Exec(`UPDATE wallets SET coins = coins - ? WHERE user_id = ? AND coins >= ?`, amount, userID, amount)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if n == 0 {
+		return 0, ErrInsufficient
+	}
+
+	if _, err := tx.Exec(`INSERT INTO bot_pool (id, coins) VALUES (1, ?)
+		ON CONFLICT(id) DO UPDATE SET coins = coins + excluded.coins`, amount); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`INSERT INTO investments (user_id, principal, profit, created_at, mature_at) VALUES (?, ?, ?, ?, ?)`,
+		userID, amount, profit, now, matureAt); err != nil {
+		return 0, err
+	}
+	var balance int64
+	if err := tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, userID).Scan(&balance); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return balance, nil
+}
+
+// WithdrawInvestment mencairkan investasi dari kas bot ke dompet pengguna.
+// Jika belum jatuh tempo, hanya pokok yang dikembalikan (keuntungan hangus).
+func (db *DB) WithdrawInvestment(userID string, now int64) (principal, profitReceived, newBalance int64, matured bool, err error) {
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return 0, 0, 0, false, err
+	}
+	defer tx.Rollback()
+
+	var profit, matureAt int64
+	err = tx.QueryRow(`SELECT principal, profit, mature_at FROM investments WHERE user_id = ?`, userID).
+		Scan(&principal, &profit, &matureAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, 0, false, ErrInvestNotFound
+	}
+	if err != nil {
+		return 0, 0, 0, false, err
+	}
+
+	matured = now >= matureAt
+	payout := principal
+	if matured {
+		profitReceived = profit
+		payout += profit
+	}
+
+	res, err := tx.Exec(`UPDATE bot_pool SET coins = coins - ? WHERE id = 1 AND coins >= ?`, payout, payout)
+	if err != nil {
+		return 0, 0, 0, false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, 0, 0, false, err
+	}
+	if n == 0 {
+		return 0, 0, 0, false, ErrPoolInsufficient
+	}
+
+	if _, err := tx.Exec(`DELETE FROM investments WHERE user_id = ?`, userID); err != nil {
+		return 0, 0, 0, false, err
+	}
+	if _, err := tx.Exec(`INSERT INTO wallets (user_id, coins, last_daily) VALUES (?, ?, '')
+		ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`, userID, payout); err != nil {
+		return 0, 0, 0, false, err
+	}
+	if err := tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, userID).Scan(&newBalance); err != nil {
+		return 0, 0, 0, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, 0, false, err
+	}
+	return principal, profitReceived, newBalance, matured, nil
+}
+
+func (db *DB) GetHoldings(userID string) ([]Holding, error) {
+	rows, err := db.sql.Query(`SELECT user_id, asset, units, cost_basis FROM market_holdings WHERE user_id = ? AND units > 0 ORDER BY asset ASC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Holding
+	for rows.Next() {
+		var h Holding
+		if err := rows.Scan(&h.UserID, &h.Asset, &h.Units, &h.CostBasis); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+func (db *DB) BuyAsset(userID, asset string, units, totalCost int64) (int64, error) {
+	if units <= 0 || totalCost <= 0 {
+		return 0, ErrInvalidAmount
+	}
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.Exec(`UPDATE wallets SET coins = coins - ? WHERE user_id = ? AND coins >= ?`, totalCost, userID, totalCost)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if n == 0 {
+		return 0, ErrInsufficient
+	}
+
+	if _, err := tx.Exec(`INSERT INTO market_holdings (user_id, asset, units, cost_basis) VALUES (?, ?, ?, ?)
+		ON CONFLICT(user_id, asset) DO UPDATE SET units = units + excluded.units, cost_basis = cost_basis + excluded.cost_basis`,
+		userID, asset, units, totalCost); err != nil {
+		return 0, err
+	}
+	var balance int64
+	if err := tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, userID).Scan(&balance); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return balance, nil
+}
+
+func (db *DB) SellAsset(userID, asset string, units, pricePerUnit int64) (proceeds, profit, newBalance int64, err error) {
+	if units <= 0 || pricePerUnit <= 0 {
+		return 0, 0, 0, ErrInvalidAmount
+	}
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	defer tx.Rollback()
+
+	var owned, costBasis int64
+	err = tx.QueryRow(`SELECT units, cost_basis FROM market_holdings WHERE user_id = ? AND asset = ?`, userID, asset).
+		Scan(&owned, &costBasis)
+	if errors.Is(err, sql.ErrNoRows) || owned < units {
+		return 0, 0, 0, ErrInsufficientAsset
+	}
+	if err != nil {
+		return 0, 0, 0, err
+	}
+
+	soldCost := costBasis * units / owned
+	proceeds = units * pricePerUnit
+	profit = proceeds - soldCost
+
+	if units == owned {
+		if _, err := tx.Exec(`DELETE FROM market_holdings WHERE user_id = ? AND asset = ?`, userID, asset); err != nil {
+			return 0, 0, 0, err
+		}
+	} else {
+		if _, err := tx.Exec(`UPDATE market_holdings SET units = units - ?, cost_basis = cost_basis - ? WHERE user_id = ? AND asset = ?`,
+			units, soldCost, userID, asset); err != nil {
+			return 0, 0, 0, err
+		}
+	}
+
+	if _, err := tx.Exec(`INSERT INTO wallets (user_id, coins, last_daily) VALUES (?, ?, '')
+		ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`, userID, proceeds); err != nil {
+		return 0, 0, 0, err
+	}
+	if err := tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, userID).Scan(&newBalance); err != nil {
+		return 0, 0, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, 0, err
+	}
+	return proceeds, profit, newBalance, nil
+}
+
+// RobPenaltyToPool memotong denda gagal rampok dari dompet pelaku dan
+// memasukkannya ke kas bot (bot_pool) secara atomik.
+func (db *DB) RobPenaltyToPool(attackerID string, penalty int64) (int64, error) {
+	if penalty <= 0 {
+		return 0, ErrInvalidAmount
+	}
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.Exec(`UPDATE wallets SET coins = coins - ? WHERE user_id = ? AND coins >= ?`, penalty, attackerID, penalty)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if n == 0 {
+		return 0, ErrInsufficient
+	}
+	if _, err := tx.Exec(`INSERT INTO bot_pool (id, coins) VALUES (1, ?)
+		ON CONFLICT(id) DO UPDATE SET coins = coins + excluded.coins`, penalty); err != nil {
+		return 0, err
+	}
+	var balance int64
+	if err := tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, attackerID).Scan(&balance); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return balance, nil
+}
+
+func (db *DB) IncrementMission(userID, date, mission string) error {
+	_, err := db.sql.Exec(`INSERT INTO daily_missions (user_id, date, mission, progress, claimed) VALUES (?, ?, ?, 1, 0)
+		ON CONFLICT(user_id, date, mission) DO UPDATE SET progress = progress + 1`, userID, date, mission)
+	return err
+}
+
+func (db *DB) GetMissions(userID, date string) (map[string]MissionProgress, error) {
+	rows, err := db.sql.Query(`SELECT mission, progress, claimed FROM daily_missions WHERE user_id = ? AND date = ?`, userID, date)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]MissionProgress{}
+	for rows.Next() {
+		var m MissionProgress
+		var claimed int
+		if err := rows.Scan(&m.Mission, &m.Progress, &claimed); err != nil {
+			return nil, err
+		}
+		m.Claimed = claimed != 0
+		out[m.Mission] = m
+	}
+	return out, rows.Err()
+}
+
+// ClaimMissions mengklaim semua misi harian yang sudah mencapai target secara atomik.
+func (db *DB) ClaimMissions(userID, date string, specs map[string]MissionReward) (claimed []string, totalReward, newBalance int64, err error) {
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.Query(`SELECT mission, progress, claimed FROM daily_missions WHERE user_id = ? AND date = ?`, userID, date)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	type row struct {
+		mission  string
+		progress int
+		claimed  bool
+	}
+	var list []row
+	for rows.Next() {
+		var r row
+		var c int
+		if err := rows.Scan(&r.mission, &r.progress, &c); err != nil {
+			rows.Close()
+			return nil, 0, 0, err
+		}
+		r.claimed = c != 0
+		list = append(list, r)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, 0, 0, err
+	}
+	rows.Close()
+
+	for _, r := range list {
+		if r.claimed {
+			continue
+		}
+		spec, ok := specs[r.mission]
+		if !ok || r.progress < spec.Target {
+			continue
+		}
+		if _, err := tx.Exec(`UPDATE daily_missions SET claimed = 1 WHERE user_id = ? AND date = ? AND mission = ?`,
+			userID, date, r.mission); err != nil {
+			return nil, 0, 0, err
+		}
+		claimed = append(claimed, r.mission)
+		totalReward += spec.Reward
+	}
+
+	if totalReward > 0 {
+		if _, err := tx.Exec(`INSERT INTO wallets (user_id, coins, last_daily) VALUES (?, ?, '')
+			ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`, userID, totalReward); err != nil {
+			return nil, 0, 0, err
+		}
+	}
+	if err := tx.QueryRow(`SELECT COALESCE((SELECT coins FROM wallets WHERE user_id = ?), 0)`, userID).Scan(&newBalance); err != nil {
+		return nil, 0, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, 0, 0, err
+	}
+	return claimed, totalReward, newBalance, nil
+}
+
+func (db *DB) GetUserItems(userID string, nowMs int64) (map[string]int64, error) {
+	rows, err := db.sql.Query(`SELECT item, expires_at FROM user_items WHERE user_id = ? AND (expires_at = 0 OR expires_at > ?)`, userID, nowMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var item string
+		var exp int64
+		if err := rows.Scan(&item, &exp); err != nil {
+			return nil, err
+		}
+		out[item] = exp
+	}
+	return out, rows.Err()
+}
+
+// BuyShopItem membeli item toko secara atomik. Jika permanent=true dan sudah dimiliki,
+// mengembalikan ErrItemOwned.
+func (db *DB) BuyShopItem(userID, item string, price, expiresAt int64, permanent bool) (int64, error) {
+	if price <= 0 {
+		return 0, ErrInvalidAmount
+	}
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	if permanent {
+		var exists int
+		err := tx.QueryRow(`SELECT 1 FROM user_items WHERE user_id = ? AND item = ?`, userID, item).Scan(&exists)
+		if err == nil {
+			return 0, ErrItemOwned
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+	}
+
+	res, err := tx.Exec(`UPDATE wallets SET coins = coins - ? WHERE user_id = ? AND coins >= ?`, price, userID, price)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if n == 0 {
+		return 0, ErrInsufficient
+	}
+
+	if _, err := tx.Exec(`INSERT INTO user_items (user_id, item, expires_at) VALUES (?, ?, ?)
+		ON CONFLICT(user_id, item) DO UPDATE SET expires_at = excluded.expires_at`, userID, item, expiresAt); err != nil {
+		return 0, err
+	}
+	var balance int64
+	if err := tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, userID).Scan(&balance); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return balance, nil
 }

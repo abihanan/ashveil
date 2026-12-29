@@ -15,6 +15,9 @@ import (
 )
 
 func (b *bot) debitBet(ctx context.Context, evt *events.Message, chat types.JID, info types.MessageInfo, bet int64) (bool, error) {
+	if blocked, err := b.checkOverdueBlock(ctx, evt, chat, info); blocked {
+		return false, err
+	}
 	id := walletID(info)
 	if err := b.db.DebitCoins(id, bet); err != nil {
 		if errors.Is(err, db.ErrInsufficient) {
@@ -26,14 +29,20 @@ func (b *bot) debitBet(ctx context.Context, evt *events.Message, chat types.JID,
 	return true, nil
 }
 
-// replyBetResult mengembalikan payout ke dompet lalu membalas dengan saldo terbaru.
+// replyBetResult mengembalikan payout ke dompet, mencatat kemenangan kas bot,
+// lalu membalas dengan saldo terbaru.
 // outcome hanya "win"/"loss" untuk statistik; kosong atau "push" tidak dihitung.
-func (b *bot) replyBetResult(ctx context.Context, chat types.JID, evt *events.Message, info types.MessageInfo, text string, payout int64, outcome string) error {
+func (b *bot) replyBetResult(ctx context.Context, chat types.JID, evt *events.Message, info types.MessageInfo, text string, payout, houseWin int64, outcome string) error {
 	switch outcome {
 	case "win":
 		b.recordBetStat(walletID(info), true)
 	case "loss":
 		b.recordBetStat(walletID(info), false)
+	}
+	if houseWin > 0 {
+		if err := b.db.AddBotPool(houseWin); err != nil {
+			fmt.Println("[error] tambah kas bot:", err)
+		}
 	}
 	if payout > 0 {
 		if coins, ok := b.addGameCoins(info, payout); ok {
@@ -60,13 +69,15 @@ func (b *bot) handleSlot(ctx context.Context, evt *events.Message, chat types.JI
 	text := fmt.Sprintf("🎰 %s | %s | %s", res.Reels[0], res.Reels[1], res.Reels[2])
 	payout := bet * res.Multiplier
 	outcome := "loss"
+	var houseWin int64
 	if payout > 0 {
 		outcome = "win"
 		text += fmt.Sprintf("\n🎉 Menang +%d koin (x%d)!", payout-bet, res.Multiplier)
 	} else {
+		houseWin = bet
 		text += fmt.Sprintf("\n😢 Zonk! Taruhan %d koin hangus.", bet)
 	}
-	return b.replyBetResult(ctx, chat, evt, info, text, payout, outcome)
+	return b.replyBetResult(ctx, chat, evt, info, text, payout, houseWin, outcome)
 }
 
 func (b *bot) handleRoulette(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
@@ -94,13 +105,15 @@ func (b *bot) handleRoulette(ctx context.Context, evt *events.Message, chat type
 	payout := bet * mult
 	text := fmt.Sprintf("🎡 Roulette: %d (%s)", spin, commands.RouletteColor(spin))
 	outcome := "loss"
+	var houseWin int64
 	if payout > 0 {
 		outcome = "win"
 		text += fmt.Sprintf("\n🎉 Menang +%d koin (x%d)!", payout-bet, mult)
 	} else {
+		houseWin = bet
 		text += fmt.Sprintf("\n😢 Kalah! Taruhan %d koin hangus.", bet)
 	}
-	return b.replyBetResult(ctx, chat, evt, info, text, payout, outcome)
+	return b.replyBetResult(ctx, chat, evt, info, text, payout, houseWin, outcome)
 }
 
 func (b *bot) handleDadu(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
@@ -128,13 +141,15 @@ func (b *bot) handleDadu(ctx context.Context, evt *events.Message, chat types.JI
 	payout := bet * mult
 	text := fmt.Sprintf("🎲 Dadu: %d", roll)
 	outcome := "loss"
+	var houseWin int64
 	if payout > 0 {
 		outcome = "win"
 		text += fmt.Sprintf("\n🎉 Benar! Menang +%d koin (x%d)!", payout-bet, mult)
 	} else {
+		houseWin = bet
 		text += fmt.Sprintf("\n😢 Salah! Taruhan %d koin hangus.", bet)
 	}
-	return b.replyBetResult(ctx, chat, evt, info, text, payout, outcome)
+	return b.replyBetResult(ctx, chat, evt, info, text, payout, houseWin, outcome)
 }
 
 func (b *bot) handleKoin(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
@@ -162,13 +177,15 @@ func (b *bot) handleKoin(ctx context.Context, evt *events.Message, chat types.JI
 	payout := bet * mult
 	text := fmt.Sprintf("🪙 Koin: %s", result)
 	outcome := "loss"
+	var houseWin int64
 	if payout > 0 {
 		outcome = "win"
 		text += fmt.Sprintf("\n🎉 Menang +%d koin (x%d)!", payout-bet, mult)
 	} else {
+		houseWin = bet
 		text += fmt.Sprintf("\n😢 Kalah! Taruhan %d koin hangus.", bet)
 	}
-	return b.replyBetResult(ctx, chat, evt, info, text, payout, outcome)
+	return b.replyBetResult(ctx, chat, evt, info, text, payout, houseWin, outcome)
 }
 
 func (b *bot) applyCredits(credits []commands.CoinCredit) {
@@ -192,6 +209,11 @@ func playerName(info types.MessageInfo) string {
 func (b *bot) replyTableResult(ctx context.Context, chat types.JID, evt *events.Message, res commands.BlackjackTableResult) error {
 	if res.OK && len(res.Credits) > 0 {
 		b.applyCredits(res.Credits)
+	}
+	if res.OK && res.HouseWin > 0 {
+		if err := b.db.AddBotPool(res.HouseWin); err != nil {
+			fmt.Println("[error] tambah kas bot:", err)
+		}
 	}
 	if res.OK {
 		b.recordOutcomes(res.Outcomes)
@@ -278,19 +300,19 @@ func (b *bot) handleBlackjack(ctx context.Context, evt *events.Message, chat typ
 		if !found {
 			return b.replyText(ctx, chat, evt, res.Text)
 		}
-		return b.replyBetResult(ctx, chat, evt, info, res.Text, res.Payout, res.Outcome)
+		return b.replyBetResult(ctx, chat, evt, info, res.Text, res.Payout, res.HouseWin, res.Outcome)
 	case "stand", "s", "stop", "berhenti":
 		res, found := b.games.BlackjackStand(key)
 		if !found {
 			return b.replyText(ctx, chat, evt, res.Text)
 		}
-		return b.replyBetResult(ctx, chat, evt, info, res.Text, res.Payout, res.Outcome)
+		return b.replyBetResult(ctx, chat, evt, info, res.Text, res.Payout, res.HouseWin, res.Outcome)
 	case "batal", "cancel", "fold":
 		res, found := b.games.BlackjackCancel(key)
 		if !found {
 			return b.replyText(ctx, chat, evt, res.Text)
 		}
-		return b.replyBetResult(ctx, chat, evt, info, res.Text, res.Payout, res.Outcome)
+		return b.replyBetResult(ctx, chat, evt, info, res.Text, res.Payout, res.HouseWin, res.Outcome)
 	}
 	if b.games.Active(key) {
 		return b.replyText(ctx, chat, evt, "Masih ada game berjalan. Selesaikan dulu atau ketik .bj batal.")
@@ -313,5 +335,5 @@ func (b *bot) handleBlackjack(ctx context.Context, evt *events.Message, chat typ
 		}
 		return err
 	}
-	return b.replyBetResult(ctx, chat, evt, info, res.Text, res.Payout, res.Outcome)
+	return b.replyBetResult(ctx, chat, evt, info, res.Text, res.Payout, res.HouseWin, res.Outcome)
 }

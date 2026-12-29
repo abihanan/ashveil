@@ -13,6 +13,7 @@ type Config struct {
 	GeminiModel  string
 	NamaBot      string
 	OwnerNumber  string
+	SaweriaURL   string
 }
 
 // Load membaca .env (kalau ada) tanpa menimpa environment yang sudah diset.
@@ -31,6 +32,7 @@ func Load(path string) Config {
 		GeminiModel:  strings.TrimSpace(os.Getenv("GEMINI_MODEL")),
 		NamaBot:      namaBot,
 		OwnerNumber:  strings.TrimSpace(os.Getenv("OWNER_NUMBER")),
+		SaweriaURL:   strings.TrimSpace(os.Getenv("SAWERIA_URL")),
 	}
 }
 

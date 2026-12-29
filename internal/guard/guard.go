@@ -4,6 +4,7 @@ package guard
 
 import (
 	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 )
@@ -108,51 +109,90 @@ func equalFoldRunes(a, b []rune) bool {
 	return true
 }
 
-// ExtractBotPrompt mendeteksi panggilan nama bot sebagai kata utuh di mana saja
+// ExtractBotPrompt mendeteksi panggilan satu nama bot sebagai kata utuh di mana saja
 // dalam pesan (mis. "Ashveil, lihat menu", "hi ashveil") lalu membuang nama
 // bot dari prompt. Case-insensitive.
 func ExtractBotPrompt(text, botName string) (string, bool) {
+	return ExtractBotPrompts(text, []string{botName})
+}
+
+type botNameSpan struct {
+	start, end int
+	name       string
+}
+
+// ExtractBotPrompts seperti ExtractBotPrompt, tapi mendukung beberapa nama AI
+// sekaligus. Semua nama yang cocok dibuang dari prompt.
+func ExtractBotPrompts(text string, botNames []string) (string, bool) {
+	clean, _, ok := ExtractBotPromptMatch(text, botNames)
+	return clean, ok
+}
+
+// ExtractBotPromptMatch seperti ExtractBotPrompts, ditambah nama AI yang
+// pertama kali disebut (sesuai ejaan di botNames) supaya kepribadian per nama
+// bisa dipilih.
+func ExtractBotPromptMatch(text string, botNames []string) (string, string, bool) {
 	trimmed := strings.TrimSpace(text)
-	name := strings.TrimSpace(botName)
-	if trimmed == "" || name == "" {
-		return "", false
+	if trimmed == "" {
+		return "", "", false
 	}
 	runes := []rune(trimmed)
-	nameRunes := []rune(name)
-	spans := make([][2]int, 0, 1)
-	for i := 0; i < len(runes); {
-		if i+len(nameRunes) > len(runes) {
-			break
-		}
-		if !equalFoldRunes(runes[i:i+len(nameRunes)], nameRunes) {
-			i++
+	spans := make([]botNameSpan, 0, 1)
+	for _, raw := range botNames {
+		name := strings.TrimSpace(raw)
+		if name == "" {
 			continue
 		}
-		end := i + len(nameRunes)
-		if end < len(runes) && isWordRune(runes[end]) {
-			i++
-			continue
+		nameRunes := []rune(name)
+		for i := 0; i+len(nameRunes) <= len(runes); {
+			if !equalFoldRunes(runes[i:i+len(nameRunes)], nameRunes) {
+				i++
+				continue
+			}
+			end := i + len(nameRunes)
+			if end < len(runes) && isWordRune(runes[end]) {
+				i++
+				continue
+			}
+			if i > 0 && isWordRune(runes[i-1]) {
+				i++
+				continue
+			}
+			start := i
+			if start > 0 && runes[start-1] == '@' {
+				start--
+			}
+			spans = append(spans, botNameSpan{start: start, end: end, name: name})
+			i = end
 		}
-		if i > 0 && isWordRune(runes[i-1]) {
-			i++
-			continue
-		}
-		start := i
-		if start > 0 && runes[start-1] == '@' {
-			start--
-		}
-		spans = append(spans, [2]int{start, end})
-		i = end
 	}
 	if len(spans) == 0 {
-		return "", false
+		return "", "", false
+	}
+	sort.SliceStable(spans, func(i, j int) bool {
+		if spans[i].start != spans[j].start {
+			return spans[i].start < spans[j].start
+		}
+		return spans[i].end > spans[j].end
+	})
+	matched := spans[0].name
+	merged := spans[:1]
+	for _, s := range spans[1:] {
+		last := &merged[len(merged)-1]
+		if s.start <= last.end {
+			if s.end > last.end {
+				last.end = s.end
+			}
+			continue
+		}
+		merged = append(merged, s)
 	}
 	var b strings.Builder
 	last := 0
-	for _, span := range spans {
-		b.WriteString(string(runes[last:span[0]]))
+	for _, span := range merged {
+		b.WriteString(string(runes[last:span.start]))
 		b.WriteByte(' ')
-		last = span[1]
+		last = span.end
 	}
 	b.WriteString(string(runes[last:]))
 	rest := b.String()
@@ -161,7 +201,7 @@ func ExtractBotPrompt(text, botName string) (string, bool) {
 	rest = edgeTrimRe.ReplaceAllString(rest, "")
 	rest = strings.TrimSpace(rest)
 	if rest == "" {
-		return trimmed, true
+		return trimmed, matched, true
 	}
-	return rest, true
+	return rest, matched, true
 }

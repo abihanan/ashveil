@@ -19,12 +19,14 @@ func (b *bot) recordGameStat(userID string, won bool) {
 	if err := b.db.RecordGameResult(userID, won); err != nil {
 		fmt.Println("[error] simpan statistik game:", err)
 	}
+	b.recordMission(userID, "game")
 }
 
 func (b *bot) recordBetStat(userID string, won bool) {
 	if err := b.db.RecordBetResult(userID, won); err != nil {
 		fmt.Println("[error] simpan statistik judi:", err)
 	}
+	b.recordMission(userID, "bet")
 }
 
 func (b *bot) recordOutcomes(outcomes []commands.PlayerOutcome) {
@@ -115,6 +117,9 @@ func (b *bot) handleProfile(ctx context.Context, evt *events.Message, chat types
 		return err
 	}
 	afkReason, afkSince, isAFK := b.findAFK(afkJIDKeys(targetID))
+	nowMs := time.Now().UnixMilli()
+	items, _ := b.db.GetUserItems(targetID, nowMs)
+	badge := commands.HighestBadge(items)
 
 	label := "kamu"
 	if !own {
@@ -126,7 +131,11 @@ func (b *bot) handleProfile(ctx context.Context, evt *events.Message, chat types
 	}
 
 	var sb strings.Builder
-	sb.WriteString("👤 Profil " + label + "\n")
+	sb.WriteString("👤 Profil " + label)
+	if badge != "" {
+		sb.WriteString(" [" + badge + "]")
+	}
+	sb.WriteByte('\n')
 	sb.WriteString(fmt.Sprintf("🪙 Saldo: %d koin", coins))
 	if total > 0 && rank <= total {
 		sb.WriteString(fmt.Sprintf(" (peringkat #%d dari %d)", rank, total))

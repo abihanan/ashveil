@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -76,6 +77,142 @@ func (b *bot) handleAIChat(ctx context.Context, evt *events.Message, chat types.
 	return b.sendText(ctx, chat, broadcastSummary("Pengumuman status AI dikirim", sent, failed))
 }
 
+func (b *bot) handleAINames(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+	if !b.isOwner(evt.Info) {
+		return nil
+	}
+	raw := strings.TrimSpace(args)
+	if raw == "" {
+		return b.replyText(ctx, chat, evt, fmt.Sprintf(
+			"Nama AI sekarang: %s\nPakai: .setnamaai <nama1>, <nama2> (maks. %d nama) atau .setnamaai reset",
+			strings.Join(b.aiNames(), ", "), maxAINames))
+	}
+	switch strings.ToLower(raw) {
+	case "reset", "default", "hapus":
+		if err := b.db.SetSetting(settingAINames, ""); err != nil {
+			return err
+		}
+		names := []string{b.defaultAIName()}
+		if b.ai != nil {
+			b.ai.SetNames(names)
+		}
+		b.syncPersonalitiesWithNames()
+		return b.replyText(ctx, chat, evt, "Nama AI dikembalikan ke default: "+names[0])
+	}
+	names, err := normalizeAINames(raw)
+	if err != nil {
+		return b.replyText(ctx, chat, evt, "Gagal: "+err.Error()+".\nPakai: .setnamaai <nama1>, <nama2>")
+	}
+	if err := b.db.SetSetting(settingAINames, strings.Join(names, ",")); err != nil {
+		return err
+	}
+	if b.ai != nil {
+		b.ai.SetNames(names)
+	}
+	b.syncPersonalitiesWithNames()
+	return b.replyText(ctx, chat, evt, "Nama AI sekarang: "+strings.Join(names, ", "))
+}
+
+func (b *bot) syncPersonalitiesWithNames() {
+	personas := b.aiPersonalities()
+	pruned := prunePersonalities(personas, b.aiNames())
+	if len(pruned) == len(personas) {
+		return
+	}
+	if err := b.saveAIPersonalities(pruned); err != nil {
+		fmt.Println("[error] simpan kepribadian setelah ganti nama:", err)
+		return
+	}
+	b.applyAIPersonalities(pruned)
+}
+
+func findAIName(raw string, names []string) string {
+	for _, n := range names {
+		if strings.EqualFold(strings.TrimSpace(n), strings.TrimSpace(raw)) {
+			return strings.TrimSpace(n)
+		}
+	}
+	return ""
+}
+
+func (b *bot) personalityListText() string {
+	names := b.aiNames()
+	personas := b.aiPersonalities()
+	var sb strings.Builder
+	sb.WriteString("Kepribadian AI per nama:\n")
+	for _, n := range names {
+		p := personas[strings.ToLower(n)]
+		if p == "" {
+			p = "(belum diatur)"
+		}
+		sb.WriteString("- " + n + ": " + p + "\n")
+	}
+	sb.WriteString("\nPakai: .setpersonality <nama> <kepribadian> | .setpersonality <nama> hapus | .setpersonality reset")
+	return sb.String()
+}
+
+func (b *bot) handleAIPersonality(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+	if !b.isOwner(evt.Info) {
+		return nil
+	}
+	names := b.aiNames()
+	personas := b.aiPersonalities()
+	raw := strings.TrimSpace(args)
+	if raw == "" {
+		return b.replyText(ctx, chat, evt, b.personalityListText())
+	}
+	if name := findAIName(raw, names); name != "" {
+		p := personas[strings.ToLower(name)]
+		if p == "" {
+			p = "(belum diatur)"
+		}
+		return b.replyText(ctx, chat, evt, "Kepribadian "+name+": "+p)
+	}
+	switch strings.ToLower(raw) {
+	case "reset", "hapus", "default":
+		if err := b.saveAIPersonalities(map[string]string{}); err != nil {
+			return err
+		}
+		b.applyAIPersonalities(map[string]string{})
+		return b.replyText(ctx, chat, evt, "Semua kepribadian AI dihapus.")
+	}
+	name, rest := matchAINamePrefix(raw, names)
+	if name == "" {
+		return b.replyText(ctx, chat, evt, fmt.Sprintf(
+			"Nama AI %q belum terdaftar. Nama aktif: %s.\nTambah nama dulu dengan .setnamaai, atau pakai .setpersonality <nama> <kepribadian>.",
+			raw, strings.Join(names, ", ")))
+	}
+	key := strings.ToLower(name)
+	if rest == "" {
+		p := personas[key]
+		if p == "" {
+			p = "(belum diatur)"
+		}
+		return b.replyText(ctx, chat, evt, "Kepribadian "+name+": "+p)
+	}
+	if strings.EqualFold(rest, "hapus") || strings.EqualFold(rest, "reset") {
+		delete(personas, key)
+		if err := b.saveAIPersonalities(personas); err != nil {
+			return err
+		}
+		b.applyAIPersonalities(personas)
+		return b.replyText(ctx, chat, evt, "Kepribadian "+name+" dihapus.")
+	}
+	p := normalizePersonalityText(rest)
+	if p == "" {
+		return b.replyText(ctx, chat, evt, "Pakai: .setpersonality <nama> <kepribadian>")
+	}
+	if utf8.RuneCountInString(p) > maxAIPersonalityRunes {
+		return b.replyText(ctx, chat, evt, fmt.Sprintf("Kepribadian maksimal %d karakter.", maxAIPersonalityRunes))
+	}
+	personas[key] = p
+	if err := b.saveAIPersonalities(personas); err != nil {
+		return err
+	}
+	b.applyAIPersonalities(personas)
+	return b.replyText(ctx, chat, evt, "Kepribadian "+name+" disimpan: "+p)
+}
+
 func (b *bot) handleRestart(ctx context.Context, evt *events.Message, chat types.JID) error {
 	if !b.isOwner(evt.Info) {
 		return nil
@@ -100,13 +237,20 @@ func (b *bot) handleShutdown(ctx context.Context, evt *events.Message, chat type
 
 func (b *bot) handleBackup(ctx context.Context, evt *events.Message, chat types.JID, isGroup bool) error {
 	if !b.isOwner(evt.Info) {
+		fmt.Printf("[info] .backup diabaikan: pengirim bukan owner (%s)\n", senderInfo(evt.Info))
 		return nil
 	}
 	if isGroup || chat.Server == types.GroupServer {
 		return b.replyText(ctx, chat, evt, "Backup hanya bisa lewat chat pribadi pemilik.")
 	}
+	fmt.Println("[info] backup: mulai menyiapkan")
+	if err := b.replyText(ctx, chat, evt, "Menyiapkan backup data bot..."); err != nil {
+		fmt.Println("[error] backup: gagal kirim pesan persiapan:", err)
+		return err
+	}
 	tmp, err := os.CreateTemp("", "ashveil-backup-*.zip")
 	if err != nil {
+		fmt.Println("[error] backup: gagal buat file sementara:", err)
 		return err
 	}
 	tmpName := tmp.Name()
@@ -132,6 +276,7 @@ func (b *bot) handleBackup(ctx context.Context, evt *events.Message, chat types.
 	if err := addFile("ashveil.db", "ashveil.db"); err != nil {
 		zw.Close()
 		tmp.Close()
+		fmt.Println("[error] backup: gagal menyalin ashveil.db:", err)
 		return err
 	}
 	_ = addFile("data.md", "data.md")
@@ -152,27 +297,34 @@ func (b *bot) handleBackup(ctx context.Context, evt *events.Message, chat types.
 		if err != nil {
 			zw.Close()
 			tmp.Close()
+			fmt.Println("[error] backup: gagal menyalin media:", err)
 			return err
 		}
 	}
 	if err := zw.Close(); err != nil {
 		tmp.Close()
+		fmt.Println("[error] backup: gagal menutup zip:", err)
 		return err
 	}
 	if err := tmp.Close(); err != nil {
+		fmt.Println("[error] backup: gagal menutup file sementara:", err)
 		return err
 	}
 	data, err := os.ReadFile(tmpName)
 	if err != nil {
+		fmt.Println("[error] backup: gagal membaca zip:", err)
 		return err
 	}
+	fmt.Printf("[info] backup: zip siap (%d bytes), mengirim dokumen\n", len(data))
 	if len(data) > maxMediaBytes {
 		return b.replyText(ctx, chat, evt, "Backup terlalu besar (maksimal 50 MB).")
 	}
 	filename := "ashveil-backup-" + time.Now().In(wibLocation()).Format("20060102-150405") + ".zip"
 	if err := b.sendDocument(ctx, chat, evt, data, "application/zip", filename, "Backup data bot (tanpa sesi WhatsApp, .env, auth)"); err != nil {
+		fmt.Println("[error] backup: gagal kirim dokumen:", err)
 		return err
 	}
+	fmt.Println("[info] backup: dokumen terkirim")
 	return nil
 }
 

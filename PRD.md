@@ -10,7 +10,7 @@ Pemilik dan teman, lewat chat pribadi atau grup. Bot terbuka untuk siapa saja ya
 | No | Fitur | Kriteria selesai |
 |---|---|---|
 | 1 | Koneksi whatsmeow, `.ping` | Login sekali, sesi tersimpan di `whatsmeow.db` dan bertahan setelah restart, dibalas `pong` |
-| 2 | Chat AI | Pribadi: teks biasa dijawab. Grup: nama bot (`NAMABOT`, default `Ashveil`) disebut, di-tag, atau di-reply. Tanpa jeda dan batas harian dulu. Riwayat pendek 6 giliran (kedaluwarsa 10 menit) per orang per chat |
+| 2 | Chat AI | Pribadi: teks biasa dijawab. Grup: nama bot (`NAMABOT`, default `Ashveil`; bisa diganti/ditambah lewat `.setnamaai`, maks. 5 nama) disebut, di-tag, atau di-reply. Tiap nama bisa punya kepribadian sendiri lewat `.setpersonality <nama> <kepribadian>` (dipakai saat nama itu dipanggil; tanpa nama = nama pertama). Tanpa jeda dan batas harian dulu. Riwayat pendek 6 giliran (kedaluwarsa 10 menit) per orang per chat |
 | 3 | `.menu` / `.help` | Hanya menampilkan perintah yang benar-benar jalan; `.help` = `.menu`, `.help <command>` untuk bantuan perintah; AI memanggil tool `lihat_menu` untuk melihat daftar perintah |
 | 4 | `.sticker` / `.stiker` / `.s` | Gambar atau video jadi stiker. Video maks. 10 detik, WebP animasi 512x512 fps 15 tanpa suara, input maks. 16 MB; hasil > 1 MB diturunkan kualitasnya lalu ditolak kalau tetap besar |
 | 5 | `.tanya` + gambar | AI menjawab soal gambar |
@@ -34,7 +34,7 @@ Catatan: `.reset` (hapus riwayat chat AI) sudah terpasang dan tetap ditampilkan 
 | Ekonomi (usulan isi) | `.saldo`, `.daily`, `.transfer`, `.peringkat`, `.profile [@member]` (saldo, peringkat, statistik menang/kalah game & judi, status AFK), `.redeem <kode>`; koin virtual tanpa uang asli |
 | Downloader | `.download <link>` memakai `yt-dlp`, dengan batas ukuran dan jeda |
 | Grup (presence) | `listonline` (hasil bisa tidak lengkap) |
-| Pemilik | `mode`, `autoread`, `aichat`, `restart`, `shutdown`, `backup` / `exportdata`, `block`, `unblock`, `leave`, `status`, `setpp`, `addkoin`, `buatredeem`, `listredeem`, `hapusredeem`, `announce` |
+| Pemilik | `mode`, `autoread`, `aichat`, `setnamaai`, `setpersonality`, `restart`, `shutdown`, `backup` / `exportdata`, `block`, `unblock`, `leave`, `status`, `setpp`, `addkoin`, `buatredeem`, `listredeem`, `hapusredeem`, `announce` |
 
 ## Tidak di-port (usulan, bisa dipindah)
 | Fitur | Alasan |
