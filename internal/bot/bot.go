@@ -238,6 +238,7 @@ func (b *bot) reminderLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			b.flushReminders()
+			b.flushSuggestions()
 		}
 	}
 }
@@ -468,6 +469,8 @@ func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types
 		return b.handleAFK(ctx, evt, chat, args)
 	case "ringkas":
 		return b.handleRingkas(ctx, evt, chat, args)
+	case "saran":
+		return b.handleSaran(ctx, evt, chat, args, info, isGroup)
 	case "tts":
 		return b.handleTTS(ctx, evt, chat, args)
 	case "toqr":

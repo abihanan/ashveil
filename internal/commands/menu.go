@@ -19,6 +19,7 @@ var commandList = []commandInfo{
 	{Name: "tanya", Category: "AI & Info", Usage: ".tanya <pertanyaan>", Help: "tanya AI tentang gambar (kirim gambar dengan caption .tanya, atau reply gambar)."},
 	{Name: "ringkas", Category: "AI & Info", Usage: ".ringkas <teks>", Help: "ringkas teks atau pesan yang di-reply."},
 	{Name: "tts", Category: "AI & Info", Usage: ".tts <teks>", Help: "jadikan teks sebagai pesan suara (atau reply teksnya; maks. 500 karakter)."},
+	{Name: "saran", Category: "AI & Info", Usage: ".saran <saran>", Help: "kirim saran untuk pemilik bot lewat chat pribadi; disampaikan mulai jam 21:00 WIB."},
 	{Name: "runtime", Aliases: []string{"rt"}, Category: "AI & Info", Usage: ".runtime", Help: "lihat lama bot berjalan."},
 	{Name: "owner", Category: "AI & Info", Usage: ".owner", Help: "kirim kontak pemilik bot."},
 	{Name: "donasi", Aliases: []string{"donate", "saweria", "support"}, Category: "AI & Info", Usage: ".donasi", Help: "dukung bot lewat Saweria (link + QR)."},
@@ -145,7 +146,7 @@ var menuCategories = []struct {
 
 // mainCommands adalah perintah penting yang tampil di menu ringkas.
 var mainCommands = map[string]bool{
-	"ping": true, "menu": true, "help": true, "reset": true, "tanya": true, "ringkas": true, "tts": true,
+	"ping": true, "menu": true, "help": true, "reset": true, "tanya": true, "ringkas": true, "tts": true, "saran": true,
 	"runtime": true, "owner": true, "donasi": true,
 	"stiker": true, "toonce": true, "toqr": true,
 	"ingatkan": true, "afk": true,

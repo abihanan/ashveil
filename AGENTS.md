@@ -25,6 +25,7 @@ internal/bot/            koneksi WhatsApp, routing pesan, semua handler command
   economy.go             saldo/daily/transfer/peringkat + hadiah game
   downloader.go          .download via yt-dlp (batas ukuran, jeda, URL aman)
   tts.go                 .tts text-to-speech via OpenRouter Fish Audio (MP3 -> voice note OGG/Opus pakai ffmpeg)
+  saran.go               .saran: saran pengguna disimpan, digest dikirim ke owner mulai 21:00 WIB
   owner.go               mode, autoread, aichat, setnamaai, setpersonality, restart, shutdown, backup, block, leave, status
   games.go               handler semua game (+ level mudah/sedang/sulit) + werewolf (peran lewat chat pribadi)
   casino.go              game judi: blackjack (solo & meja grup), slot, roulette, dadu, koin

@@ -216,6 +216,14 @@ CREATE TABLE IF NOT EXISTS user_items (
 	expires_at INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (user_id, item)
 );
+CREATE TABLE IF NOT EXISTS suggestions (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id TEXT NOT NULL,
+	display_name TEXT NOT NULL DEFAULT '',
+	text TEXT NOT NULL,
+	created_at INTEGER NOT NULL,
+	delivered_at INTEGER NOT NULL DEFAULT 0
+);
 `
 
 func Open(path string) (*DB, error) {
@@ -268,6 +276,57 @@ func (db *DB) DueReminders(now int64) ([]Reminder, error) {
 func (db *DB) DeleteReminder(id int64) error {
 	_, err := db.sql.Exec(`DELETE FROM reminders WHERE id = ?`, id)
 	return err
+}
+
+type Suggestion struct {
+	ID          int64
+	UserID      string
+	DisplayName string
+	Text        string
+	CreatedAt   int64
+	DeliveredAt int64
+}
+
+func (db *DB) AddSuggestion(userID, displayName, text string, now int64) error {
+	_, err := db.sql.Exec(`INSERT INTO suggestions (user_id, display_name, text, created_at) VALUES (?, ?, ?, ?)`,
+		userID, displayName, text, now)
+	return err
+}
+
+func (db *DB) PendingSuggestions() ([]Suggestion, error) {
+	rows, err := db.sql.Query(`SELECT id, user_id, display_name, text, created_at, delivered_at FROM suggestions WHERE delivered_at = 0 ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Suggestion
+	for rows.Next() {
+		var s Suggestion
+		if err := rows.Scan(&s.ID, &s.UserID, &s.DisplayName, &s.Text, &s.CreatedAt, &s.DeliveredAt); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (db *DB) MarkSuggestionsDelivered(ids []int64, at int64) error {
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`UPDATE suggestions SET delivered_at = ? WHERE id = ?`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, id := range ids {
+		if _, err := stmt.Exec(at, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (db *DB) SetAFK(userID string, since int64, reason string) error {
