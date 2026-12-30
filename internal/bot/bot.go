@@ -144,8 +144,13 @@ func Run() error {
 	b.ensureDefaultAIPersonas()
 	aiClient.SetNames(b.aiNames())
 	b.applyAIPersonalities(b.effectivePersonalities())
-	if n := len(b.loadPersonalityMarkdown()); n > 0 {
+	switch n := len(b.loadPersonalityMarkdown()); {
+	case n > 0:
 		fmt.Printf("[info] kepribadian dari %s dimuat untuk %d nama AI\n", b.personalityPath(), n)
+	case !fileExists(b.personalityPath()):
+		fmt.Printf("[warn] %s tidak ditemukan (dicari dari folder kerja bot dan folder binary) — kepribadian AI memakai bawaan database/perintah\n", b.personalityPath())
+	default:
+		fmt.Printf("[warn] %s dimuat tapi tidak ada bagian yang cocok dengan nama AI aktif (%s)\n", b.personalityPath(), strings.Join(b.aiNames(), ", "))
 	}
 
 	client.AddEventHandler(b.handleEvent)

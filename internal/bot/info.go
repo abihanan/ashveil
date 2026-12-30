@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -249,9 +250,24 @@ func (b *bot) applyAIPersonalities(items map[string]string) {
 	}
 }
 
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
 func (b *bot) personalityPath() string {
 	if b.personalityFile != "" {
 		return b.personalityFile
+	}
+	if fileExists(personalityFilePath) {
+		return personalityFilePath
+	}
+	// Bot yang dijalankan dari working directory lain (mis. systemd di VPS)
+	// tetap menemukan file di samping binary-nya.
+	if exe, err := os.Executable(); err == nil {
+		if candidate := filepath.Join(filepath.Dir(exe), personalityFilePath); fileExists(candidate) {
+			return candidate
+		}
 	}
 	return personalityFilePath
 }
