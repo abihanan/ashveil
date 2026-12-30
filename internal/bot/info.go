@@ -25,6 +25,7 @@ const (
 	settingMode            = "mode"
 	settingAutoread        = "autoread"
 	settingAIChat          = "aichat"
+	settingAIChatTTS       = "aichat_tts"
 	settingAINames         = "ainames"
 	settingAIPersonalities = "aipersonalities"
 	settingPackname        = "packname"
@@ -35,7 +36,7 @@ const (
 	maxAIPersonalityRunes = 300
 
 	personalityFilePath     = "personalities.md"
-	maxFilePersonalityRunes = 2000
+	maxFilePersonalityRunes = 12000
 	personalityDisplayRunes = 300
 )
 
@@ -105,6 +106,17 @@ func (b *bot) aiChatEnabled() bool {
 // aiChatAllowed menggabungkan saklar owner dan pengaturan grup "ai".
 func (b *bot) aiChatAllowed(chat types.JID, isGroup bool) bool {
 	return b.aiChatEnabled() && b.groupCategoryOn(chat, isGroup, "ai")
+}
+
+// ttsChatEnabled default-nya off; hanya setting "on" yang mengirim balasan
+// chat AI sebagai pesan suara.
+func (b *bot) ttsChatEnabled() bool {
+	v, err := b.db.GetSetting(settingAIChatTTS)
+	if err != nil {
+		fmt.Println("[error] baca setting aichat_tts:", err)
+		return false
+	}
+	return v == "on"
 }
 
 func (b *bot) defaultAIName() string {
@@ -233,6 +245,7 @@ func (b *bot) saveAIPersonalities(items map[string]string) error {
 func (b *bot) applyAIPersonalities(items map[string]string) {
 	if b.ai != nil {
 		b.ai.SetPersonalities(items)
+		b.ai.SetPersonalityBodies(b.loadPersonalityMarkdown())
 	}
 }
 
@@ -259,14 +272,19 @@ func truncateRunesEllipsis(s string, max int) string {
 	return string(r[:max]) + "..."
 }
 
-// parsePersonalityMarkdown memetakan bagian "## NamaAI" ke kepribadian nama
-// itu (huruf kecil). Heading "#" mengakhiri bagian; heading lain (mis. "###")
-// tetap jadi isi. Bagian untuk nama yang tidak aktif diabaikan.
+// parsePersonalityMarkdown memetakan isi personalities.md ke kepribadian per
+// nama AI (kunci huruf kecil). Dua format didukung:
+//   - "# PERSONALITIES.md - Jarvis" lalu subbagian "## Identity", "## Tone", dst.
+//     (heading "##" di dalam format ini adalah isi, bukan nama baru)
+//   - "## Jarvis" langsung sebagai nama bagian.
+//
+// Bagian untuk nama yang tidak aktif diabaikan.
 func parsePersonalityMarkdown(content string, names []string) map[string]string {
 	out := map[string]string{}
 	content = strings.ReplaceAll(content, "\r\n", "\n")
 	content = strings.ReplaceAll(content, "\r", "\n")
 	current := ""
+	mode := "" // "h1" (## = isi) atau "h2" (## harus nama AI)
 	var buf []string
 	flush := func() {
 		if current == "" {
@@ -277,20 +295,36 @@ func parsePersonalityMarkdown(content string, names []string) map[string]string 
 		}
 		buf = buf[:0]
 	}
+	headingText := func(trimmed, prefix string) string {
+		return strings.TrimRight(strings.TrimSpace(strings.TrimPrefix(trimmed, prefix)), "# ")
+	}
 	for _, line := range strings.Split(content, "\n") {
 		trimmed := strings.TrimLeft(line, " \t")
 		switch {
 		case trimmed == "#" || strings.HasPrefix(trimmed, "# "):
 			flush()
-			current = ""
+			heading := headingText(trimmed, "#")
+			if i := strings.Index(heading, " - "); i >= 0 && strings.EqualFold(strings.TrimSpace(heading[:i]), "personalities.md") {
+				heading = strings.TrimSpace(heading[i+3:])
+			}
+			current, mode = "", ""
+			if name := findAIName(heading, names); name != "" {
+				current, mode = strings.ToLower(name), "h1"
+			}
 			continue
 		case trimmed == "##" || strings.HasPrefix(trimmed, "## "):
-			flush()
-			heading := strings.TrimRight(strings.TrimSpace(strings.TrimPrefix(trimmed, "##")), "# ")
-			current = ""
+			heading := headingText(trimmed, "##")
 			if name := findAIName(heading, names); name != "" {
-				current = strings.ToLower(name)
+				flush()
+				current, mode = strings.ToLower(name), "h2"
+				continue
 			}
+			if mode == "h1" && current != "" {
+				buf = append(buf, line)
+				continue
+			}
+			flush()
+			current, mode = "", ""
 			continue
 		}
 		if current != "" {

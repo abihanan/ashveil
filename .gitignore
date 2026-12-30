@@ -24,6 +24,7 @@ logs
 # caches
 .cache
 *.test
+*_test.go
 
 # IntelliJ based IDEs
 .idea

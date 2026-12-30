@@ -24,7 +24,7 @@ Catatan: `.reset` (hapus riwayat chat AI) sudah terpasang dan tetap ditampilkan 
 | Grup | `kick`, `add`, `promote`, `demote`, `tagall`, `setname`, `setdesc`, `setppgroup`, `editinfo`, `linkgroup`, `revoke`, `group`, `opentime`, `closetime`, `groupsettings` |
 | Info | `runtime`, `owner` |
 | Stiker dan konversi | `setexif`, `toonce`, `toqr` |
-| AI | `.reset` (sudah ada), `.ringkas`, asisten dari `data.md`, profil AI per pengguna (`.profilai nama/suka/catatan/hapus`, dipakai sebagai konteks data), saklar balasan chat AI: `.aichat on/off` (owner, otomatis mengumumkan ke semua grup) dan `.groupsettings ai on/off` (grup) |
+| AI | `.reset` (sudah ada), `.ringkas`, `.tts` (teks jadi pesan suara via OpenRouter Fish Audio S3 Pro), asisten dari `data.md`, profil AI per pengguna (`.profilai nama/suka/catatan/hapus`, dipakai sebagai konteks data), saklar balasan chat AI: `.aichat on/off` (owner, otomatis mengumumkan ke semua grup), `.aichat tts on/off` (owner; balasan chat AI sebagai pesan suara, jawaban >500 karakter tetap teks), dan `.groupsettings ai on/off` (grup) |
 | Media | `addmedia`, `delmedia`, `listmedia` (khusus pemilik), balas otomatis saat nama media diketik |
 | Sosial | `afk` |
 | Game | `tebak`, `kuismath`, `tictactoe`, `suit`, `tebakangka`, `katla` (tebak kata 5 huruf), `hangman`, `family100`, `kuis`, `caklontong`, `tebakemoji`, `tebakbendera`, `werewolf` (paling rumit, terakhir) |
@@ -52,7 +52,7 @@ Catatan: `.reset` (hapus riwayat chat AI) sudah terpasang dan tetap ditampilkan 
 - Gemini lewat REST API (`GEMINI_API_KEY`, `GEMINI_MODEL`), dengan tool `lihat_menu`
 - Stiker gambar: `github.com/gen2brain/webp` + `golang.org/x/image`; stiker video: `ffmpeg` (dicari lewat env `FFMPEG_PATH` lalu `PATH`, encoder `libwebp_anim`)
 - Downloader (sesudah MVP): `yt-dlp` binary portabel di `bin/yt-dlp.exe` (di-gitignore), dicari lewat env `YTDLP_PATH` lalu `bin/` lalu `PATH`
-- Konfigurasi: `GEMINI_API_KEY`, `GEMINI_MODEL`, `NAMABOT` (default `Ashveil`), `OWNER_NUMBER`, opsional `FFMPEG_PATH`, `YTDLP_PATH`
+- Konfigurasi: `GEMINI_API_KEY`, `GEMINI_MODEL`, `NAMABOT` (default `Ashveil`), `OWNER_NUMBER`, opsional `FFMPEG_PATH`, `YTDLP_PATH`, `OPENROUTER_TTS_MODEL`, `OPENROUTER_TTS_VOICE` (TTS butuh `OPENROUTER_API_KEY`)
 - API whatsmeow untuk aksi grup: `GetGroupInfo`, `UpdateGroupParticipants` (`ParticipantChangeAdd`/`Remove`/`Promote`/`Demote`), `SetGroupName`, `SetGroupDescription`, `GetGroupInviteLink`, `RevokeGroupInviteLink`, `SetGroupAnnounce` (cek `go doc` versi terpasang sebelum dipakai)
 - Berjalan sebagai proses yang hidup terus; folder di-rename ke `C:\Home\Projects\ashveil` setelah MVP selesai
 

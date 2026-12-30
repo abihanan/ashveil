@@ -18,6 +18,7 @@ var commandList = []commandInfo{
 	{Name: "reset", Category: "AI & Info", Usage: ".reset", Help: "hapus riwayat chat AI kamu di chat ini."},
 	{Name: "tanya", Category: "AI & Info", Usage: ".tanya <pertanyaan>", Help: "tanya AI tentang gambar (kirim gambar dengan caption .tanya, atau reply gambar)."},
 	{Name: "ringkas", Category: "AI & Info", Usage: ".ringkas <teks>", Help: "ringkas teks atau pesan yang di-reply."},
+	{Name: "tts", Category: "AI & Info", Usage: ".tts <teks>", Help: "jadikan teks sebagai pesan suara (atau reply teksnya; maks. 500 karakter)."},
 	{Name: "runtime", Aliases: []string{"rt"}, Category: "AI & Info", Usage: ".runtime", Help: "lihat lama bot berjalan."},
 	{Name: "owner", Category: "AI & Info", Usage: ".owner", Help: "kirim kontak pemilik bot."},
 	{Name: "donasi", Aliases: []string{"donate", "saweria", "support"}, Category: "AI & Info", Usage: ".donasi", Help: "dukung bot lewat Saweria (link + QR)."},
@@ -51,17 +52,28 @@ var commandList = []commandInfo{
 	{Name: "toko", Aliases: []string{"shop", "store"}, Category: "Ekonomi", Usage: ".toko [beli <kode>]", Help: "lihat daftar gelar profil & item toko."},
 	{Name: "belitoko", Aliases: []string{"buyitem", "beligelar"}, Category: "Ekonomi", Usage: ".belitoko <kode>", Help: "beli gelar atau item dari .toko."},
 
-	{Name: "tebak", Category: "Game", Usage: ".tebak [jawaban]", Help: "game tebak kata."},
-	{Name: "kuismath", Aliases: []string{"math"}, Category: "Game", Usage: ".kuismath [jawaban]", Help: "game soal matematika."},
-	{Name: "tebakangka", Category: "Game", Usage: ".tebakangka [angka]", Help: "game tebak angka 1-100."},
-	{Name: "katla", Category: "Game", Usage: ".katla [kata]", Help: "game tebak kata 5 huruf."},
-	{Name: "hangman", Category: "Game", Usage: ".hangman [huruf/kata]", Help: "game hangman."},
-	{Name: "family100", Category: "Game", Usage: ".family100 [jawaban]", Help: "game family 100."},
-	{Name: "kuis", Aliases: []string{"trivia"}, Category: "Game", Usage: ".kuis [A-D]", Help: "kuis pilihan ganda."},
-	{Name: "caklontong", Aliases: []string{"lontong"}, Category: "Game", Usage: ".caklontong [jawaban]", Help: "tebak-tebakan caklontong."},
-	{Name: "tebakemoji", Aliases: []string{"emoji"}, Category: "Game", Usage: ".tebakemoji [jawaban]", Help: "tebak kata/frasa dari emoji."},
-	{Name: "tebakbendera", Aliases: []string{"bendera"}, Category: "Game", Usage: ".tebakbendera [negara]", Help: "tebak negara dari bendera."},
-	{Name: "tictactoe", Aliases: []string{"ttt", "ttc"}, Category: "Game", Usage: ".tictactoe [1-9]", Help: "tic-tac-toe melawan bot."},
+	{Name: "tebak", Category: "Game", Usage: ".tebak [mudah|sedang|sulit|jawaban]", Help: "game tebak kata; level di argumen pertama saat mulai (default sedang)."},
+	{Name: "kuismath", Aliases: []string{"math"}, Category: "Game", Usage: ".kuismath [mudah|sedang|sulit|jawaban]", Help: "game soal matematika per level (sulit ada pembagian)."},
+	{Name: "tebakangka", Category: "Game", Usage: ".tebakangka [mudah|sedang|sulit|angka]", Help: "game tebak angka per level rentang 1-50 / 1-100 / 1-1000."},
+	{Name: "katla", Category: "Game", Usage: ".katla [mudah|sedang|sulit|kata]", Help: "game tebak kata 5 huruf; level mengatur jumlah kesempatan (8/6/4)."},
+	{Name: "hangman", Category: "Game", Usage: ".hangman [mudah|sedang|sulit|huruf/kata]", Help: "game hangman per level kata & kesempatan salah."},
+	{Name: "family100", Category: "Game", Usage: ".family100 [mudah|sedang|sulit|jawaban]", Help: "game family 100; level sulit membatasi jawaban salah."},
+	{Name: "kuis", Aliases: []string{"trivia"}, Category: "Game", Usage: ".kuis [mudah|sedang|sulit|A-D]", Help: "kuis pilihan ganda per bank soal level."},
+	{Name: "caklontong", Aliases: []string{"lontong"}, Category: "Game", Usage: ".caklontong [mudah|sedang|sulit|jawaban]", Help: "tebak-tebakan caklontong; level mengatur kesempatan (5/3/1)."},
+	{Name: "tebakemoji", Aliases: []string{"emoji"}, Category: "Game", Usage: ".tebakemoji [mudah|sedang|sulit|jawaban]", Help: "tebak kata/frasa dari emoji; level mengatur kesempatan (5/3/1)."},
+	{Name: "tebakbendera", Aliases: []string{"bendera"}, Category: "Game", Usage: ".tebakbendera [mudah|sedang|sulit|negara]", Help: "tebak negara dari bendera; level mengatur kesempatan (5/3/1)."},
+	{Name: "tebakgambar", Category: "Game", Usage: ".tebakgambar [mudah|sedang|sulit|jawaban]", Help: "tebak gambar dari foto; level mengatur kesempatan (5/3/1)."},
+	{Name: "tebakkata", Category: "Game", Usage: ".tebakkata [mudah|sedang|sulit|jawaban]", Help: "tebak kata dari petunjuk kata-kata; level mengatur kesempatan."},
+	{Name: "tebakkalimat", Category: "Game", Usage: ".tebakkalimat [mudah|sedang|sulit|jawaban]", Help: "tebak kalimat yang belum lengkap; level mengatur kesempatan."},
+	{Name: "tebaklagu", Aliases: []string{"tebaklirik"}, Category: "Game", Usage: ".tebaklagu [mudah|sedang|sulit|jawaban]", Help: "tebak judul lagu dari potongan lirik; level mengatur kesempatan."},
+	{Name: "tebaktebakan", Category: "Game", Usage: ".tebaktebakan [mudah|sedang|sulit|jawaban]", Help: "tebak-tebakan lucu; level mengatur kesempatan (5/3/1)."},
+	{Name: "tekateki", Category: "Game", Usage: ".tekateki [mudah|sedang|sulit|jawaban]", Help: "teka-teki; level mengatur kesempatan (5/3/1)."},
+	{Name: "asahotak", Category: "Game", Usage: ".asahotak [mudah|sedang|sulit|jawaban]", Help: "soal asah otak; level mengatur kesempatan."},
+	{Name: "siapakahaku", Category: "Game", Usage: ".siapakahaku [mudah|sedang|sulit|jawaban]", Help: "tebak aku dari deskripsi; level mengatur kesempatan."},
+	{Name: "susunkata", Category: "Game", Usage: ".susunkata [mudah|sedang|sulit|jawaban]", Help: "susun huruf acak jadi kata yang benar; level mengatur kesempatan."},
+	{Name: "tebakkimia", Category: "Game", Usage: ".tebakkimia [mudah|sedang|sulit|lambang]", Help: "tebak lambang unsur kimia; level mengatur kesempatan."},
+	{Name: "tebakkabupaten", Category: "Game", Usage: ".tebakkabupaten [mudah|sedang|sulit|jawaban]", Help: "tebak kabupaten/kota dari gambar lambang/tempat; level mengatur kesempatan."},
+	{Name: "tictactoe", Aliases: []string{"ttt", "ttc"}, Category: "Game", Usage: ".tictactoe [mudah|sedang|sulit|1-9]", Help: "tic-tac-toe melawan bot per level (sulit = minimax tak terkalahkan)."},
 	{Name: "suit", Category: "Game", Usage: ".suit batu|gunting|kertas", Help: "suit melawan bot."},
 	{Name: "werewolf", Aliases: []string{"ww"}, Category: "Game", Usage: ".werewolf [join|start|kill|vote|status|cancel]", Help: "game werewolf grup (min. 3 pemain, peran dikirim lewat chat pribadi)."},
 
@@ -97,7 +109,7 @@ var commandList = []commandInfo{
 
 	{Name: "mode", Category: "Owner", Usage: ".mode public|self", Help: "mode bot: public atau self (khusus owner)."},
 	{Name: "autoread", Aliases: []string{"aread"}, Category: "Owner", Usage: ".autoread on|off", Help: "centang otomatis pesan masuk (khusus owner)."},
-	{Name: "aichat", Aliases: []string{"ai"}, Category: "Owner", Usage: ".aichat on|off", Help: "nyalakan/matikan balasan chat AI di semua chat; perintah lain tetap jalan (khusus owner)."},
+	{Name: "aichat", Aliases: []string{"ai"}, Category: "Owner", Usage: ".aichat on|off | .aichat tts on|off", Help: "nyalakan/matikan balasan chat AI di semua chat; 'tts on/off' mengatur balasan chat AI sebagai pesan suara atau teks (khusus owner)."},
 	{Name: "setnamaai", Aliases: []string{"setainama", "ainama"}, Category: "Owner", Usage: ".setnamaai <nama1>, <nama2> | reset", Help: "atur nama AI, bisa lebih dari satu (pisahkan koma, maks. 5); 'reset' kembali ke NAMABOT (khusus owner)."},
 	{Name: "setpersonality", Aliases: []string{"setkepribadian", "persona", "setpersona"}, Category: "Owner", Usage: ".setpersonality <nama> <kepribadian> | <nama> hapus | reset | reload", Help: "atur kepribadian AI untuk tiap nama (maks. 300 karakter via perintah); 'reload' memuat personalities.md (heading ## NamaAI, menimpa perintah untuk nama yang sama) (khusus owner)."},
 	{Name: "restart", Aliases: []string{"rs"}, Category: "Owner", Usage: ".restart", Help: "restart bot (khusus owner)."},
@@ -133,12 +145,12 @@ var menuCategories = []struct {
 
 // mainCommands adalah perintah penting yang tampil di menu ringkas.
 var mainCommands = map[string]bool{
-	"ping": true, "menu": true, "help": true, "reset": true, "tanya": true, "ringkas": true,
+	"ping": true, "menu": true, "help": true, "reset": true, "tanya": true, "ringkas": true, "tts": true,
 	"runtime": true, "owner": true, "donasi": true,
 	"stiker": true, "toonce": true, "toqr": true,
 	"ingatkan": true, "afk": true,
 	"profile": true, "saldo": true, "daily": true, "transfer": true, "peringkat": true, "redeem": true, "pinjam": true, "bayar": true, "pinjaman": true, "invest": true, "tarikinvest": true, "pasar": true, "beli": true, "jual": true, "rampok": true, "misi": true, "toko": true, "belitoko": true,
-	"tebak": true, "kuis": true, "tictactoe": true, "suit": true, "werewolf": true,
+	"tebak": true, "kuismath": true, "tebakgambar": true, "tebaklagu": true, "tebaktebakan": true, "kuis": true, "tictactoe": true, "suit": true, "werewolf": true,
 	"blackjack": true, "slot": true, "roulette": true, "dadu": true, "koin": true, "tanding": true, "lotere": true,
 	"download": true,
 	"kick":     true, "add": true, "promote": true, "demote": true, "tagall": true, "groupsettings": true,
@@ -179,6 +191,7 @@ func simpleMenuText() string {
 		}
 		b.WriteString("\n" + cat.Emoji + " " + cat.Name + "\n" + strings.Join(tokens, " ") + "\n")
 	}
+	b.WriteString("\n🎚️ Game teks bisa pakai taruhan + level gaya judi, mis. .tebakangka 50 sulit (menang dibayar x5) atau .katla mudah (hadiah 5/10/25 koin).\n")
 	b.WriteString("\nKetik .help <perintah> untuk cara pakai, atau .menu lengkap untuk semua perintah.\n")
 	b.WriteString("Catatan: pertanyaan AI dan gambar yang dikirim ke bot diteruskan ke Google Gemini. Jangan kirim data sensitif.")
 	return b.String()

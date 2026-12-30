@@ -210,6 +210,10 @@ func (b *bot) sendVideo(ctx context.Context, chat types.JID, evt *events.Message
 }
 
 func (b *bot) sendAudio(ctx context.Context, chat types.JID, evt *events.Message, data []byte, mime string) error {
+	return b.sendAudioPTT(ctx, chat, evt, data, mime, false)
+}
+
+func (b *bot) sendAudioPTT(ctx context.Context, chat types.JID, evt *events.Message, data []byte, mime string, ptt bool) error {
 	if mime == "" {
 		mime = "audio/mp4"
 	}
@@ -227,7 +231,7 @@ func (b *bot) sendAudio(ctx context.Context, chat types.JID, evt *events.Message
 		FileEncSHA256: resp.FileEncSHA256,
 		FileLength:    proto.Uint64(resp.FileLength),
 		Mimetype:      proto.String(mime),
-		PTT:           proto.Bool(false),
+		PTT:           proto.Bool(ptt),
 		ContextInfo:   quoteContext(evt),
 	}
 	_, err = b.client.SendMessage(ctx, chat, &waE2E.Message{AudioMessage: aud})

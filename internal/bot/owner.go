@@ -49,9 +49,30 @@ func (b *bot) handleAIChat(ctx context.Context, evt *events.Message, chat types.
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
-	opt := strings.ToLower(strings.TrimSpace(args))
+	fields := strings.Fields(strings.ToLower(strings.TrimSpace(args)))
+	if len(fields) > 0 && fields[0] == "tts" {
+		state := "off"
+		if b.ttsChatEnabled() {
+			state = "on"
+		}
+		if len(fields) == 1 {
+			return b.replyText(ctx, chat, evt, fmt.Sprintf(
+				"TTS balasan chat AI sekarang: %s\nPakai: .aichat tts on / .aichat tts off", strings.ToUpper(state)))
+		}
+		if len(fields) != 2 || (fields[1] != "on" && fields[1] != "off") {
+			return b.replyText(ctx, chat, evt, "Pakai: .aichat tts on / .aichat tts off")
+		}
+		if err := b.db.SetSetting(settingAIChatTTS, fields[1]); err != nil {
+			return err
+		}
+		if fields[1] == "on" {
+			return b.replyText(ctx, chat, evt, "TTS balasan chat AI sekarang ON. Balasan chat AI (jawaban pendek) akan dikirim sebagai pesan suara.")
+		}
+		return b.replyText(ctx, chat, evt, "TTS balasan chat AI sekarang OFF. Balasan chat AI dikirim sebagai teks.")
+	}
+	opt := strings.Join(fields, " ")
 	if opt != "on" && opt != "off" {
-		return b.replyText(ctx, chat, evt, "Pakai: .aichat on / .aichat off")
+		return b.replyText(ctx, chat, evt, "Pakai: .aichat on / .aichat off / .aichat tts on / .aichat tts off")
 	}
 	if err := b.db.SetSetting(settingAIChat, opt); err != nil {
 		return err

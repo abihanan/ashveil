@@ -53,7 +53,8 @@ type bot struct {
 	lottery    *commands.LotteryManager
 	loanVerify *commands.LoanVerifyManager
 
-	personalityFile string // kosong = personalities.md di folder kerja
+	personalityFile string  // kosong = personalities.md di folder kerja
+	ttsTempo        float64 // 0 = normal (1)
 
 	startedAt time.Time
 
@@ -94,7 +95,7 @@ func Run() error {
 	if cfg.GeminiModel != "" {
 		modelState = "terisi"
 	}
-	fmt.Printf("[info] konfigurasi: OWNER_NUMBER=%s GEMINI_MODEL=%s\n", ownerState, modelState)
+	fmt.Printf("[info] konfigurasi: OWNER_NUMBER=%s GEMINI_MODEL=%s TTS_TEMPO=%g\n", ownerState, modelState, cfg.TTSTempo)
 
 	store, err := db.Open("ashveil.db")
 	if err != nil {
@@ -123,6 +124,8 @@ func Run() error {
 	aiClient.SetMenu(commands.MenuText("lengkap"))
 	aiClient.SetMenuSummary(commands.MenuText())
 	aiClient.SetDataFile("data.md")
+	aiClient.SetOpenRouterKey(cfg.OpenRouterAPIKey)
+	aiClient.SetTTSModel(cfg.OpenRouterTTSModel, cfg.OpenRouterTTSVoice)
 	b := &bot{
 		cfg:          cfg,
 		db:           store,
@@ -133,13 +136,14 @@ func Run() error {
 		ww:           commands.NewWerewolfManager(),
 		lottery:      commands.NewLotteryManager(),
 		loanVerify:   commands.NewLoanVerifyManager(),
+		ttsTempo:     cfg.TTSTempo,
 		startedAt:    time.Now(),
 		downloadLast: map[string]time.Time{},
 		stopCh:       make(chan struct{}),
 	}
 	b.ensureDefaultAIPersonas()
 	aiClient.SetNames(b.aiNames())
-	aiClient.SetPersonalities(b.effectivePersonalities())
+	b.applyAIPersonalities(b.effectivePersonalities())
 	if n := len(b.loadPersonalityMarkdown()); n > 0 {
 		fmt.Printf("[info] kepribadian dari %s dimuat untuk %d nama AI\n", b.personalityPath(), n)
 	}
@@ -325,6 +329,12 @@ func senderInfo(info types.MessageInfo) string {
 	return fmt.Sprintf("sender=%s alt=%s", jidServer(info.Sender), alt)
 }
 
+// messageBeforeStart menandai pesan backlog yang diserahkan ulang WhatsApp
+// setelah bot nyala; pesan seperti itu tidak boleh dibalas.
+func (b *bot) messageBeforeStart(info types.MessageInfo) bool {
+	return !b.startedAt.IsZero() && !info.Timestamp.IsZero() && info.Timestamp.Before(b.startedAt)
+}
+
 func (b *bot) processMessage(evt *events.Message) error {
 	info := evt.Info
 	if info.IsFromMe || evt.Message == nil {
@@ -337,6 +347,15 @@ func (b *bot) processMessage(evt *events.Message) error {
 	isGroup := info.IsGroup || chat.Server == types.GroupServer
 	ctx := context.Background()
 
+	if b.messageBeforeStart(info) {
+		label := "chat biasa"
+		if cmd != "" {
+			label = "cmd=." + cmd
+		}
+		fmt.Printf("[info] pesan lama sebelum bot start diabaikan: %s chat=%s %s\n",
+			label, chatKind(isGroup, chat), senderInfo(info))
+		return nil
+	}
 	if b.autoReadEnabled() {
 		b.markRead(ctx, info)
 	}
@@ -408,7 +427,7 @@ func (b *bot) processMessage(evt *events.Message) error {
 	if err != nil {
 		return err
 	}
-	return b.replyText(ctx, chat, evt, answer)
+	return b.replyChatAnswer(ctx, chat, evt, answer)
 }
 
 func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types.JID, isGroup bool, cmd, args string, info types.MessageInfo) error {
@@ -444,6 +463,8 @@ func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types
 		return b.handleAFK(ctx, evt, chat, args)
 	case "ringkas":
 		return b.handleRingkas(ctx, evt, chat, args)
+	case "tts":
+		return b.handleTTS(ctx, evt, chat, args)
 	case "toqr":
 		return b.handleToQR(ctx, evt, chat, args)
 	case "toonce", "toviewonce":
@@ -590,6 +611,28 @@ func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types
 		return b.handleTebakEmoji(ctx, evt, chat, args, info, isGroup)
 	case "tebakbendera", "bendera":
 		return b.handleTebakBendera(ctx, evt, chat, args, info, isGroup)
+	case "tebakgambar":
+		return b.handleBankImageGame(ctx, evt, chat, args, info, isGroup, b.games.StartTebakGambarDiff)
+	case "tebakkabupaten":
+		return b.handleBankImageGame(ctx, evt, chat, args, info, isGroup, b.games.StartTebakKabupatenDiff)
+	case "tebakkata":
+		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartTebakKataDiff)
+	case "tebakkalimat":
+		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartTebakKalimatDiff)
+	case "tebaklagu", "tebaklirik":
+		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartTebakLirikDiff)
+	case "tebaktebakan":
+		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartTebaktebakanDiff)
+	case "tekateki":
+		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartTekatekiDiff)
+	case "asahotak":
+		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartAsahOtakDiff)
+	case "siapakahaku":
+		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartSiapakahAkuDiff)
+	case "susunkata":
+		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartSusunKataDiff)
+	case "tebakkimia":
+		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartTebakKimiaDiff)
 	case "blackjack", "bj", "21":
 		return b.handleBlackjack(ctx, evt, chat, args, info, isGroup)
 	case "slot":
