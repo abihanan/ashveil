@@ -16,6 +16,7 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 
+	"ashveil/internal/commands"
 	"ashveil/internal/config"
 	"ashveil/internal/guard"
 )
@@ -32,6 +33,10 @@ const (
 	maxAINames            = 5
 	maxAINameRunes        = 20
 	maxAIPersonalityRunes = 300
+
+	personalityFilePath     = "personalities.md"
+	maxFilePersonalityRunes = 2000
+	personalityDisplayRunes = 300
 )
 
 func wibLocation() *time.Location {
@@ -229,6 +234,93 @@ func (b *bot) applyAIPersonalities(items map[string]string) {
 	if b.ai != nil {
 		b.ai.SetPersonalities(items)
 	}
+}
+
+func (b *bot) personalityPath() string {
+	if b.personalityFile != "" {
+		return b.personalityFile
+	}
+	return personalityFilePath
+}
+
+func truncateRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
+}
+
+func truncateRunesEllipsis(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max]) + "..."
+}
+
+// parsePersonalityMarkdown memetakan bagian "## NamaAI" ke kepribadian nama
+// itu (huruf kecil). Heading "#" mengakhiri bagian; heading lain (mis. "###")
+// tetap jadi isi. Bagian untuk nama yang tidak aktif diabaikan.
+func parsePersonalityMarkdown(content string, names []string) map[string]string {
+	out := map[string]string{}
+	content = strings.ReplaceAll(content, "\r\n", "\n")
+	content = strings.ReplaceAll(content, "\r", "\n")
+	current := ""
+	var buf []string
+	flush := func() {
+		if current == "" {
+			return
+		}
+		if text := strings.TrimSpace(strings.Join(buf, "\n")); text != "" {
+			out[current] = truncateRunes(text, maxFilePersonalityRunes)
+		}
+		buf = buf[:0]
+	}
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimLeft(line, " \t")
+		switch {
+		case trimmed == "#" || strings.HasPrefix(trimmed, "# "):
+			flush()
+			current = ""
+			continue
+		case trimmed == "##" || strings.HasPrefix(trimmed, "## "):
+			flush()
+			heading := strings.TrimRight(strings.TrimSpace(strings.TrimPrefix(trimmed, "##")), "# ")
+			current = ""
+			if name := findAIName(heading, names); name != "" {
+				current = strings.ToLower(name)
+			}
+			continue
+		}
+		if current != "" {
+			buf = append(buf, line)
+		}
+	}
+	flush()
+	return out
+}
+
+// loadPersonalityMarkdown membaca personalities.md; file tidak ada = kosong.
+func (b *bot) loadPersonalityMarkdown() map[string]string {
+	data, err := os.ReadFile(b.personalityPath())
+	if err != nil {
+		if !os.IsNotExist(err) {
+			fmt.Println("[error] baca personalities.md:", err)
+		}
+		return map[string]string{}
+	}
+	return parsePersonalityMarkdown(string(data), b.aiNames())
+}
+
+// effectivePersonalities menggabungkan kepribadian dari perintah dengan file
+// personalities.md; bagian file menimpa nama yang sama.
+func (b *bot) effectivePersonalities() map[string]string {
+	out := b.aiPersonalities()
+	for k, v := range b.loadPersonalityMarkdown() {
+		out[k] = v
+	}
+	return out
 }
 
 var defaultAIPersonalities = map[string]string{

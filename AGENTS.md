@@ -61,6 +61,8 @@ Ikuti struktur ini. Logika murni command baru masuk `internal/commands/` beserta
 - `.aichat on/off` (owner) mengatur global dan otomatis mengumumkan status AI ke semua grup; `.groupsettings ai on/off` hanya berlaku di grup itu
 - `.setnamaai <nama1>, <nama2>` (owner) mengganti nama AI di prompt dan wake-word grup; `.setnamaai reset` kembali ke `NAMABOT`
 - `.setpersonality <nama> <kepribadian>` (owner) mengatur kepribadian per nama AI; saat nama itu dipanggil, prompt memakai nama + kepribadiannya (tanpa nama = nama pertama); `<nama> hapus` menghapus satu, `reset` menghapus semua; nama yang dihapus dari `.setnamaai` ikut dibuang kepribadiannya
+- File `personalities.md` (tidak di-commit; contoh `personalities.example.md`) bisa mengatur kepribadian per nama lewat heading `## NamaAI`; dimuat saat start dan oleh `.setpersonality reload`, dan menimpa kepribadian dari perintah untuk nama yang sama
+- Prompt AI selalu memuat ringkasan menu bot (`SetMenuSummary` dari `.menu` ringkas) di samping kepribadian aktif; daftar lengkap tetap lewat tool `lihat_menu`
 - Aksi grup: hanya di chat grup; pengirim harus admin grup atau `OWNER_NUMBER`; bot harus admin grup; kalau syarat tidak terpenuhi, balas pesan jelas
 - Transfer koin harus atomik; tolak jumlah negatif atau melebihi saldo
 - Tidak mengirim pesan duluan selain pengingat dan pengumuman owner (`.announce`)

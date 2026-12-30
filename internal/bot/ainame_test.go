@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -97,6 +98,56 @@ func TestAINamesSetting(t *testing.T) {
 	}
 	if got := b.aiNames(); !reflect.DeepEqual(got, []string{"Ashveil"}) {
 		t.Errorf("reset = %#v", got)
+	}
+}
+
+func TestParsePersonalityMarkdown(t *testing.T) {
+	names := []string{"Ashveil", "Nova"}
+	content := "# Judul diabaikan\n" +
+		"teks sebelum heading diabaikan\n\n" +
+		"## nova\nCeria dan hangat.\n- suka bercanda\n### Gaya\nSingkat.\n\n" +
+		"## Lain\nbagian ini diabaikan\n\n" +
+		"## Ashveil ##\nTenang.\n\n" +
+		"# Penutup\ntidak ikut\n"
+	got := parsePersonalityMarkdown(content, names)
+	if want := "Ceria dan hangat.\n- suka bercanda\n### Gaya\nSingkat."; got["nova"] != want {
+		t.Errorf("nova = %q, mau %q", got["nova"], want)
+	}
+	if got["ashveil"] != "Tenang." {
+		t.Errorf("ashveil = %q, mau %q", got["ashveil"], "Tenang.")
+	}
+	if _, ok := got["lain"]; ok {
+		t.Errorf("nama tidak terdaftar ikut terbaca: %#v", got)
+	}
+}
+
+func TestEffectivePersonalitiesFileOverrides(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "personalities.md")
+	if err := os.WriteFile(path, []byte("# X\n\n## Nova\nDari file.\n\n## Jarvis\nDiabaikan.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.Open(filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	b := &bot{db: store, cfg: config.Config{NamaBot: "Ashveil"}, personalityFile: path}
+	if err := store.SetSetting(settingAINames, "Nova,Ashveil"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.saveAIPersonalities(map[string]string{"nova": "Dari perintah", "ashveil": "Tenang"}); err != nil {
+		t.Fatal(err)
+	}
+	got := b.effectivePersonalities()
+	if got["nova"] != "Dari file." {
+		t.Errorf("nova = %q, mau file menimpa perintah", got["nova"])
+	}
+	if got["ashveil"] != "Tenang" {
+		t.Errorf("ashveil = %q, mau tetap dari perintah", got["ashveil"])
+	}
+	if _, ok := got["jarvis"]; ok {
+		t.Errorf("nama tidak aktif ikut terbaca: %#v", got)
 	}
 }
 

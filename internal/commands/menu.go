@@ -99,7 +99,7 @@ var commandList = []commandInfo{
 	{Name: "autoread", Aliases: []string{"aread"}, Category: "Owner", Usage: ".autoread on|off", Help: "centang otomatis pesan masuk (khusus owner)."},
 	{Name: "aichat", Aliases: []string{"ai"}, Category: "Owner", Usage: ".aichat on|off", Help: "nyalakan/matikan balasan chat AI di semua chat; perintah lain tetap jalan (khusus owner)."},
 	{Name: "setnamaai", Aliases: []string{"setainama", "ainama"}, Category: "Owner", Usage: ".setnamaai <nama1>, <nama2> | reset", Help: "atur nama AI, bisa lebih dari satu (pisahkan koma, maks. 5); 'reset' kembali ke NAMABOT (khusus owner)."},
-	{Name: "setpersonality", Aliases: []string{"setkepribadian", "persona", "setpersona"}, Category: "Owner", Usage: ".setpersonality <nama> <kepribadian> | <nama> hapus | reset", Help: "atur kepribadian AI untuk tiap nama (maks. 300 karakter); 'hapus' setelah nama menghapus satu, 'reset' menghapus semua (khusus owner)."},
+	{Name: "setpersonality", Aliases: []string{"setkepribadian", "persona", "setpersona"}, Category: "Owner", Usage: ".setpersonality <nama> <kepribadian> | <nama> hapus | reset | reload", Help: "atur kepribadian AI untuk tiap nama (maks. 300 karakter via perintah); 'reload' memuat personalities.md (heading ## NamaAI, menimpa perintah untuk nama yang sama) (khusus owner)."},
 	{Name: "restart", Aliases: []string{"rs"}, Category: "Owner", Usage: ".restart", Help: "restart bot (khusus owner)."},
 	{Name: "shutdown", Aliases: []string{"sd"}, Category: "Owner", Usage: ".shutdown", Help: "matikan bot (khusus owner)."},
 	{Name: "backup", Aliases: []string{"exportdata", "ambildata", "exp"}, Category: "Owner", Usage: ".backup", Help: "kirim zip data bot lewat chat pribadi (khusus owner)."},

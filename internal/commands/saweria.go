@@ -15,6 +15,10 @@ func NormalizeSaweriaURL(raw string) (string, error) {
 	if s == "" {
 		return "", ErrInvalidSaweriaURL
 	}
+	// "javascript:...", "mailto:..." dsb. bukan username maupun URL saweria.co.
+	if strings.Contains(s, ":") && !strings.Contains(s, "://") {
+		return "", ErrInvalidSaweriaURL
+	}
 	if !strings.Contains(s, "://") && !strings.Contains(s, "/") && !strings.Contains(s, ".") {
 		return "https://saweria.co/" + s, nil
 	}

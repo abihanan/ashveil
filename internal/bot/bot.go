@@ -53,6 +53,8 @@ type bot struct {
 	lottery    *commands.LotteryManager
 	loanVerify *commands.LoanVerifyManager
 
+	personalityFile string // kosong = personalities.md di folder kerja
+
 	startedAt time.Time
 
 	downloadMu   sync.Mutex
@@ -119,6 +121,7 @@ func Run() error {
 	client := whatsmeow.NewClient(device, nil)
 	aiClient := ai.New(cfg.GeminiAPIKey, cfg.GeminiModel)
 	aiClient.SetMenu(commands.MenuText("lengkap"))
+	aiClient.SetMenuSummary(commands.MenuText())
 	aiClient.SetDataFile("data.md")
 	b := &bot{
 		cfg:          cfg,
@@ -136,7 +139,10 @@ func Run() error {
 	}
 	b.ensureDefaultAIPersonas()
 	aiClient.SetNames(b.aiNames())
-	aiClient.SetPersonalities(b.aiPersonalities())
+	aiClient.SetPersonalities(b.effectivePersonalities())
+	if n := len(b.loadPersonalityMarkdown()); n > 0 {
+		fmt.Printf("[info] kepribadian dari %s dimuat untuk %d nama AI\n", b.personalityPath(), n)
+	}
 
 	client.AddEventHandler(b.handleEvent)
 

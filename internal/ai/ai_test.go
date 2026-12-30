@@ -97,6 +97,28 @@ func TestSystemPromptPersonality(t *testing.T) {
 	}
 }
 
+func TestSystemWithDataIncludesMenuSummary(t *testing.T) {
+	c := New("kunci", "model")
+	c.SetNames([]string{"Nova"})
+	c.SetPersonalities(map[string]string{"nova": "ceria dari personalities.md"})
+	c.SetMenuSummary("Perintah utama: .ping .menu .sticker .download")
+
+	got := c.systemWithDataFor("Nova")
+	for _, want := range []string{"ceria dari personalities.md", "Ringkasan perintah bot", ".ping .menu .sticker .download", "panggil tool lihat_menu"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("systemWithDataFor tidak memuat %q: %q", want, got)
+		}
+	}
+	if !strings.Contains(systemPromptBody, "cara memakai perintah tertentu") {
+		t.Error("prompt harus menyuruh memanggil lihat_menu untuk cara pakai perintah")
+	}
+	// Tanpa ringkasan menu, prompt tetap jalan seperti sebelumnya.
+	c.SetMenuSummary("")
+	if got := c.systemWithDataFor("Nova"); strings.Contains(got, "Ringkasan perintah bot") {
+		t.Errorf("ringkasan kosong tidak boleh muncul: %q", got)
+	}
+}
+
 func TestAskWithProfile(t *testing.T) {
 	var gotBody apiRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

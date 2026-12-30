@@ -11,6 +11,7 @@ auth/
 *.db
 *.db-*
 data.md
+personalities.md
 media/
 
 # log
