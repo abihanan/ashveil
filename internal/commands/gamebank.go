@@ -113,7 +113,7 @@ func (s *bankGameState) updatedAt() time.Time { return s.upd }
 
 // startBankGame memilih satu entri acak dari bank, menyimpan state jawaban,
 // lalu prompt dibangun dari entri terpilih.
-func (g *GameManager) startBankGame(key, bank string, diff Difficulty, stake int64, prompt func(map[string]string) string) string {
+func (g *GameManager) startBankGame(key, bank string, diff Difficulty, stake int64, answerKeys []string, prompt func(map[string]string) string) string {
 	entries := bankEntries(bank)
 	if len(entries) == 0 {
 		return "Bank soal game ini sedang kosong."
@@ -124,7 +124,7 @@ func (g *GameManager) startBankGame(key, bank string, diff Difficulty, stake int
 	g.cleanupLocked()
 	e := entries[g.rng.Intn(len(entries))]
 	g.states[key] = &bankGameState{
-		answers:  bankAnswers(e, "jawaban", "answer"),
+		answers:  bankAnswers(e, answerKeys...),
 		note:     bankField(e, "deskripsi"),
 		maxTries: maxTries,
 		upd:      g.now(),
@@ -172,6 +172,10 @@ func (g *GameManager) AnswerBankGame(key, answer string) (string, bool, bool) {
 	if !ok {
 		return "Belum ada game berjalan. Mulai dengan perintah gamenya.", true, false
 	}
+	return g.answerBankLocked(key, s, answer)
+}
+
+func (g *GameManager) answerBankLocked(key string, s *bankGameState, answer string) (string, bool, bool) {
 	s.upd = g.now()
 	s.tries++
 	maxTries := s.maxTries
@@ -200,163 +204,147 @@ func bankPrompt(diff Difficulty, sedang, nonSedang string) string {
 	return nonSedang
 }
 
-func (g *GameManager) StartTebakKata(key string) string {
-	return g.StartTebakKataDiff(key, DifficultySedang, 0)
+// bankGame adalah satu implementasi untuk semua game bank soal: teks maupun
+// bergambar, cukup beda konfigurasi bank, field jawaban, dan teks prompt.
+type bankGame struct {
+	key        string
+	bank       string
+	answerKeys []string
+	image      bool
+	prompt     func(diff Difficulty, e map[string]string) string
 }
 
-func (g *GameManager) StartTebakKataDiff(key string, diff Difficulty, stake int64) string {
-	return g.startBankGame(key, "tebakkata", diff, stake, func(e map[string]string) string {
-		q := bankField(e, "soal", "question")
-		return bankPrompt(diff,
-			fmt.Sprintf("🔤 Tebak kata: %s\nKirim jawabanmu!", q),
-			fmt.Sprintf("🔤 Tebak kata (%s): %s\nKirim jawabanmu!", diff, q))
-	})
-}
+func (bg bankGame) Key() string { return bg.key }
 
-func (g *GameManager) StartTebakKalimat(key string) string {
-	return g.StartTebakKalimatDiff(key, DifficultySedang, 0)
-}
-
-func (g *GameManager) StartTebakKalimatDiff(key string, diff Difficulty, stake int64) string {
-	return g.startBankGame(key, "tebakkalimat", diff, stake, func(e map[string]string) string {
-		q := bankField(e, "soal", "question")
-		return bankPrompt(diff,
-			fmt.Sprintf("💬 Tebak kalimat: %s\nLengkapi kalimat itu!", q),
-			fmt.Sprintf("💬 Tebak kalimat (%s): %s\nLengkapi kalimat itu!", diff, q))
-	})
-}
-
-func (g *GameManager) StartTebakLirik(key string) string {
-	return g.StartTebakLirikDiff(key, DifficultySedang, 0)
-}
-
-// StartTebakLirikDiff memulai .tebaklagu: potongan lirik, jawaban judul lagu.
-func (g *GameManager) StartTebakLirikDiff(key string, diff Difficulty, stake int64) string {
-	return g.startBankGame(key, "tebaklirik", diff, stake, func(e map[string]string) string {
-		q := bankField(e, "soal", "lirik", "question")
-		return bankPrompt(diff,
-			fmt.Sprintf("🎵 Tebak lagu! Lirik:\n%s\nJudul lagunya apa?", q),
-			fmt.Sprintf("🎵 Tebak lagu (%s)! Lirik:\n%s\nJudul lagunya apa?", diff, q))
-	})
-}
-
-func (g *GameManager) StartTebaktebakan(key string) string {
-	return g.StartTebaktebakanDiff(key, DifficultySedang, 0)
-}
-
-func (g *GameManager) StartTebaktebakanDiff(key string, diff Difficulty, stake int64) string {
-	return g.startBankGame(key, "tebaktebakan", diff, stake, func(e map[string]string) string {
-		q := bankField(e, "soal", "question")
-		return bankPrompt(diff,
-			fmt.Sprintf("🤔 Tebak-tebakan: %s\nKirim jawabanmu!", q),
-			fmt.Sprintf("🤔 Tebak-tebakan (%s): %s\nKirim jawabanmu!", diff, q))
-	})
-}
-
-func (g *GameManager) StartTekateki(key string) string {
-	return g.StartTekatekiDiff(key, DifficultySedang, 0)
-}
-
-func (g *GameManager) StartTekatekiDiff(key string, diff Difficulty, stake int64) string {
-	return g.startBankGame(key, "tekateki", diff, stake, func(e map[string]string) string {
-		q := bankField(e, "soal", "question")
-		return bankPrompt(diff,
-			fmt.Sprintf("🧩 Teka-teki: %s\nKirim jawabanmu!", q),
-			fmt.Sprintf("🧩 Teka-teki (%s): %s\nKirim jawabanmu!", diff, q))
-	})
-}
-
-func (g *GameManager) StartAsahOtak(key string) string {
-	return g.StartAsahOtakDiff(key, DifficultySedang, 0)
-}
-
-func (g *GameManager) StartAsahOtakDiff(key string, diff Difficulty, stake int64) string {
-	return g.startBankGame(key, "asahotak", diff, stake, func(e map[string]string) string {
-		q := bankField(e, "soal", "question")
-		return bankPrompt(diff,
-			fmt.Sprintf("🧠 Asah otak: %s\nKirim jawabanmu!", q),
-			fmt.Sprintf("🧠 Asah otak (%s): %s\nKirim jawabanmu!", diff, q))
-	})
-}
-
-func (g *GameManager) StartSiapakahAku(key string) string {
-	return g.StartSiapakahAkuDiff(key, DifficultySedang, 0)
-}
-
-func (g *GameManager) StartSiapakahAkuDiff(key string, diff Difficulty, stake int64) string {
-	return g.startBankGame(key, "siapakahaku", diff, stake, func(e map[string]string) string {
-		q := bankField(e, "soal", "question")
-		return bankPrompt(diff,
-			fmt.Sprintf("🕵️ Siapakah aku? %s\nKirim jawabanmu!", q),
-			fmt.Sprintf("🕵️ Siapakah aku (%s)? %s", diff, q))
-	})
-}
-
-func (g *GameManager) StartSusunKata(key string) string {
-	return g.StartSusunKataDiff(key, DifficultySedang, 0)
-}
-
-func (g *GameManager) StartSusunKataDiff(key string, diff Difficulty, stake int64) string {
-	return g.startBankGame(key, "susunkata", diff, stake, func(e map[string]string) string {
-		q := bankField(e, "soal", "question")
-		t := bankField(e, "tipe")
-		suffix := ""
-		if t != "" {
-			suffix = fmt.Sprintf("\nTipe: %s", t)
+func (bg bankGame) Start(g *GameManager, key string, diff Difficulty, stake int64) GamePrompt {
+	if bg.image {
+		imgURL, caption, ok := g.startBankImageGame(key, bg.bank, diff, stake, bg.answerKeys, func(e map[string]string) string {
+			return bg.prompt(diff, e)
+		})
+		if !ok {
+			return GamePrompt{Text: caption}
 		}
-		return bankPrompt(diff,
-			fmt.Sprintf("🔀 Susun kata: %s%s\nSusun jadi kata yang benar!", q, suffix),
-			fmt.Sprintf("🔀 Susun kata (%s): %s%s\nSusun jadi kata yang benar!", diff, q, suffix))
-	})
-}
-
-func (g *GameManager) StartTebakKimia(key string) string {
-	return g.StartTebakKimiaDiff(key, DifficultySedang, 0)
-}
-
-// StartTebakKimiaDiff memulai tebak kimia: unsur ditampilkan, jawaban lambangnya.
-func (g *GameManager) StartTebakKimiaDiff(key string, diff Difficulty, stake int64) string {
-	entries := bankEntries("tebakkimia")
-	if len(entries) == 0 {
-		return "Bank soal game ini sedang kosong."
+		return GamePrompt{ImageURL: imgURL, Caption: caption}
 	}
-	maxTries := attemptsForDifficulty(diff, 5, 3, 1)
+	return GamePrompt{Text: g.startBankGame(key, bg.bank, diff, stake, bg.answerKeys, func(e map[string]string) string {
+		return bg.prompt(diff, e)
+	})}
+}
+
+func (bg bankGame) Answer(g *GameManager, key, text string) (string, bool, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.cleanupLocked()
-	e := entries[g.rng.Intn(len(entries))]
-	answers := bankAnswers(e, "lambang", "symbol", "jawaban")
-	g.states[key] = &bankGameState{answers: answers, maxTries: maxTries, upd: g.now()}
-	g.rewards[key] = gamePayout(diff, stake)
-	unsur := bankField(e, "unsur", "name", "element")
-	if diff == DifficultySedang {
-		return fmt.Sprintf("⚗️ Tebak kimia: lambang unsur %s?\nKirim lambangnya (mis. Au).", unsur)
+	s, ok := g.getLocked(key).(*bankGameState)
+	if !ok {
+		return "Belum ada game berjalan. Mulai dengan perintah gamenya.", true, false
 	}
-	return fmt.Sprintf("⚗️ Tebak kimia (%s): lambang unsur %s?\nKirim lambangnya (mis. Au).", diff, unsur)
+	reply, done, won := g.answerBankLocked(key, s, text)
+	return reply, done, won
 }
 
-func (g *GameManager) StartTebakGambar(key string) (string, string, bool) {
-	return g.StartTebakGambarDiff(key, DifficultySedang, 0)
-}
-
-func (g *GameManager) StartTebakGambarDiff(key string, diff Difficulty, stake int64) (string, string, bool) {
-	maxTries := attemptsForDifficulty(diff, 5, 3, 1)
-	return g.startBankImageGame(key, "tebakgambar", diff, stake, []string{"jawaban", "answer"}, func(e map[string]string) string {
-		return bankPrompt(diff,
-			fmt.Sprintf("🖼️ Tebak gambar! Apa ini? (maks. %d kesempatan)", maxTries),
-			fmt.Sprintf("🖼️ Tebak gambar (%s)! Apa ini? (maks. %d kesempatan)", diff, maxTries))
-	})
-}
-
-func (g *GameManager) StartTebakKabupaten(key string) (string, string, bool) {
-	return g.StartTebakKabupatenDiff(key, DifficultySedang, 0)
-}
-
-func (g *GameManager) StartTebakKabupatenDiff(key string, diff Difficulty, stake int64) (string, string, bool) {
-	maxTries := attemptsForDifficulty(diff, 5, 3, 1)
-	return g.startBankImageGame(key, "tebakkabupaten", diff, stake, []string{"title", "name", "jawaban"}, func(e map[string]string) string {
-		return bankPrompt(diff,
-			fmt.Sprintf("🏛️ Kabupaten/Kota apa ini? (maks. %d kesempatan)", maxTries),
-			fmt.Sprintf("🏛️ Kabupaten/Kota apa ini? (%s) (maks. %d kesempatan)", diff, maxTries))
-	})
+var bankGames = []bankGame{
+	{
+		key: "tebakkata", bank: "tebakkata", answerKeys: []string{"jawaban", "answer"},
+		prompt: func(diff Difficulty, e map[string]string) string {
+			q := bankField(e, "soal", "question")
+			return bankPrompt(diff,
+				fmt.Sprintf("🔤 Tebak kata: %s\nKirim jawabanmu!", q),
+				fmt.Sprintf("🔤 Tebak kata (%s): %s\nKirim jawabanmu!", diff, q))
+		},
+	},
+	{
+		key: "tebakkalimat", bank: "tebakkalimat", answerKeys: []string{"jawaban", "answer"},
+		prompt: func(diff Difficulty, e map[string]string) string {
+			q := bankField(e, "soal", "question")
+			return bankPrompt(diff,
+				fmt.Sprintf("💬 Tebak kalimat: %s\nLengkapi kalimat itu!", q),
+				fmt.Sprintf("💬 Tebak kalimat (%s): %s\nLengkapi kalimat itu!", diff, q))
+		},
+	},
+	{
+		key: "tebaklagu", bank: "tebaklirik", answerKeys: []string{"jawaban", "answer"},
+		prompt: func(diff Difficulty, e map[string]string) string {
+			q := bankField(e, "soal", "lirik", "question")
+			return bankPrompt(diff,
+				fmt.Sprintf("🎵 Tebak lagu! Lirik:\n%s\nJudul lagunya apa?", q),
+				fmt.Sprintf("🎵 Tebak lagu (%s)! Lirik:\n%s\nJudul lagunya apa?", diff, q))
+		},
+	},
+	{
+		key: "tebaktebakan", bank: "tebaktebakan", answerKeys: []string{"jawaban", "answer"},
+		prompt: func(diff Difficulty, e map[string]string) string {
+			q := bankField(e, "soal", "question")
+			return bankPrompt(diff,
+				fmt.Sprintf("🤔 Tebak-tebakan: %s\nKirim jawabanmu!", q),
+				fmt.Sprintf("🤔 Tebak-tebakan (%s): %s\nKirim jawabanmu!", diff, q))
+		},
+	},
+	{
+		key: "tekateki", bank: "tekateki", answerKeys: []string{"jawaban", "answer"},
+		prompt: func(diff Difficulty, e map[string]string) string {
+			q := bankField(e, "soal", "question")
+			return bankPrompt(diff,
+				fmt.Sprintf("🧩 Teka-teki: %s\nKirim jawabanmu!", q),
+				fmt.Sprintf("🧩 Teka-teki (%s): %s\nKirim jawabanmu!", diff, q))
+		},
+	},
+	{
+		key: "asahotak", bank: "asahotak", answerKeys: []string{"jawaban", "answer"},
+		prompt: func(diff Difficulty, e map[string]string) string {
+			q := bankField(e, "soal", "question")
+			return bankPrompt(diff,
+				fmt.Sprintf("🧠 Asah otak: %s\nKirim jawabanmu!", q),
+				fmt.Sprintf("🧠 Asah otak (%s): %s\nKirim jawabanmu!", diff, q))
+		},
+	},
+	{
+		key: "siapakahaku", bank: "siapakahaku", answerKeys: []string{"jawaban", "answer"},
+		prompt: func(diff Difficulty, e map[string]string) string {
+			q := bankField(e, "soal", "question")
+			return bankPrompt(diff,
+				fmt.Sprintf("🕵️ Siapakah aku? %s\nKirim jawabanmu!", q),
+				fmt.Sprintf("🕵️ Siapakah aku (%s)? %s", diff, q))
+		},
+	},
+	{
+		key: "susunkata", bank: "susunkata", answerKeys: []string{"jawaban", "answer"},
+		prompt: func(diff Difficulty, e map[string]string) string {
+			q := bankField(e, "soal", "question")
+			t := bankField(e, "tipe")
+			suffix := ""
+			if t != "" {
+				suffix = fmt.Sprintf("\nTipe: %s", t)
+			}
+			return bankPrompt(diff,
+				fmt.Sprintf("🔀 Susun kata: %s%s\nSusun jadi kata yang benar!", q, suffix),
+				fmt.Sprintf("🔀 Susun kata (%s): %s%s\nSusun jadi kata yang benar!", diff, q, suffix))
+		},
+	},
+	{
+		key: "tebakkimia", bank: "tebakkimia", answerKeys: []string{"lambang", "symbol", "jawaban"},
+		prompt: func(diff Difficulty, e map[string]string) string {
+			unsur := bankField(e, "unsur", "name", "element")
+			return bankPrompt(diff,
+				fmt.Sprintf("⚗️ Tebak kimia: lambang unsur %s?\nKirim lambangnya (mis. Au).", unsur),
+				fmt.Sprintf("⚗️ Tebak kimia (%s): lambang unsur %s?\nKirim lambangnya (mis. Au).", diff, unsur))
+		},
+	},
+	{
+		key: "tebakgambar", bank: "tebakgambar", answerKeys: []string{"jawaban", "answer"}, image: true,
+		prompt: func(diff Difficulty, e map[string]string) string {
+			maxTries := attemptsForDifficulty(diff, 5, 3, 1)
+			return bankPrompt(diff,
+				fmt.Sprintf("🖼️ Tebak gambar! Apa ini? (maks. %d kesempatan)", maxTries),
+				fmt.Sprintf("🖼️ Tebak gambar (%s)! Apa ini? (maks. %d kesempatan)", diff, maxTries))
+		},
+	},
+	{
+		key: "tebakkabupaten", bank: "tebakkabupaten", answerKeys: []string{"title", "name", "jawaban"}, image: true,
+		prompt: func(diff Difficulty, e map[string]string) string {
+			maxTries := attemptsForDifficulty(diff, 5, 3, 1)
+			return bankPrompt(diff,
+				fmt.Sprintf("🏛️ Kabupaten/Kota apa ini? (maks. %d kesempatan)", maxTries),
+				fmt.Sprintf("🏛️ Kabupaten/Kota apa ini? (%s) (maks. %d kesempatan)", diff, maxTries))
+		},
+	},
 }

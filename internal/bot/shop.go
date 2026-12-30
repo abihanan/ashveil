@@ -1,29 +1,26 @@
 package bot
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
-	"go.mau.fi/whatsmeow/types"
-	"go.mau.fi/whatsmeow/types/events"
-
 	"ashveil/internal/commands"
 	"ashveil/internal/db"
 )
 
-func (b *bot) handleToko(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo) error {
+func (b *bot) handleToko(r *cmdRequest) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
 	fields := strings.Fields(args)
 	if len(fields) >= 2 && strings.EqualFold(fields[0], "beli") {
-		return b.handleBeliToko(ctx, evt, chat, fields[1], info)
+		return b.handleBeliToko(&cmdRequest{ctx: ctx, evt: evt, chat: chat, args: fields[1], info: info})
 	}
 
 	id := walletID(info)
 	nowMs := time.Now().UnixMilli()
-	bal, _ := b.db.Wallet(id)
-	items, err := b.db.GetUserItems(id, nowMs)
+	bal, _ := b.wallet.Wallet(id)
+	items, err := b.shop.GetUserItems(id, nowMs)
 	if err != nil {
 		return err
 	}
@@ -46,7 +43,8 @@ func (b *bot) handleToko(ctx context.Context, evt *events.Message, chat types.JI
 	return b.replyText(ctx, chat, evt, sb.String())
 }
 
-func (b *bot) handleBeliToko(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo) error {
+func (b *bot) handleBeliToko(r *cmdRequest) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
 	code := strings.TrimSpace(args)
 	if code == "" {
 		return b.replyText(ctx, chat, evt, "Pakai: .belitoko <kode> (cek daftar item dengan .toko).")
@@ -63,13 +61,13 @@ func (b *bot) handleBeliToko(ctx context.Context, evt *events.Message, chat type
 		expiresAt = time.Now().Add(it.Duration).UnixMilli()
 	}
 
-	newBal, err := b.db.BuyShopItem(id, it.Code, it.Price, expiresAt, permanent)
+	newBal, err := b.shop.BuyShopItem(id, it.Code, it.Price, expiresAt, permanent)
 	if err != nil {
 		switch {
 		case errors.Is(err, db.ErrItemOwned):
 			return b.replyText(ctx, chat, evt, fmt.Sprintf("Kamu sudah memiliki %s.", it.Name))
 		case errors.Is(err, db.ErrInsufficient):
-			bal, _ := b.db.Wallet(id)
+			bal, _ := b.wallet.Wallet(id)
 			return b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo kamu tidak cukup (butuh %d koin, saldo %d koin).", it.Price, bal))
 		default:
 			return err

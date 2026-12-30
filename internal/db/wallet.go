@@ -1,0 +1,214 @@
+package db
+
+import (
+	"database/sql"
+	"errors"
+)
+
+type Wallet struct {
+	UserID string
+	Coins  int64
+}
+
+// WalletStore adalah semua operasi dompet koin pengguna dan kas bot (bot_pool).
+type WalletStore interface {
+	Wallet(userID string) (int64, error)
+	AddCoins(userID string, amount int64) error
+	DebitCoins(userID string, amount int64) error
+	DailyClaim(userID, date string, amount int64) (bool, int64, error)
+	TransferCoins(from, to string, amount int64) error
+	TopWallets(limit int) ([]Wallet, error)
+	WalletRank(userID string) (rank, total int, err error)
+	BotPool() (int64, error)
+	AddBotPool(amount int64) error
+	RobPenaltyToPool(attackerID string, penalty int64) (int64, error)
+}
+
+func (db *DB) Wallet(userID string) (int64, error) {
+	var coins int64
+	err := db.sql.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, userID).Scan(&coins)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return coins, err
+}
+
+func (db *DB) AddCoins(userID string, amount int64) error {
+	if amount <= 0 {
+		return ErrInvalidAmount
+	}
+	_, err := db.sql.Exec(`INSERT INTO wallets (user_id, coins, last_daily) VALUES (?, ?, '')
+		ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`, userID, amount)
+	return err
+}
+
+// DebitCoins mengurangi koin secara atomik; gagal kalau saldo kurang.
+func (db *DB) DebitCoins(userID string, amount int64) error {
+	if amount <= 0 {
+		return ErrInvalidAmount
+	}
+	res, err := db.sql.Exec(`UPDATE wallets SET coins = coins - ? WHERE user_id = ? AND coins >= ?`, amount, userID, amount)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrInsufficient
+	}
+	return nil
+}
+
+// DailyClaim memberi koin sekali per tanggal (YYYY-MM-DD). Mengembalikan
+// apakah berhasil diklaim dan saldo terbaru.
+func (db *DB) DailyClaim(userID, date string, amount int64) (bool, int64, error) {
+	if amount <= 0 {
+		return false, 0, ErrInvalidAmount
+	}
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return false, 0, err
+	}
+	defer tx.Rollback()
+
+	var coins int64
+	var lastDaily string
+	err = tx.QueryRow(`SELECT coins, last_daily FROM wallets WHERE user_id = ?`, userID).Scan(&coins, &lastDaily)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, 0, err
+	}
+	if lastDaily == date {
+		return false, coins, nil
+	}
+	coins += amount
+	if _, err := tx.Exec(`INSERT INTO wallets (user_id, coins, last_daily) VALUES (?, ?, ?)
+		ON CONFLICT(user_id) DO UPDATE SET coins = excluded.coins, last_daily = excluded.last_daily`, userID, coins, date); err != nil {
+		return false, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, 0, err
+	}
+	return true, coins, nil
+}
+
+// TransferCoins memindahkan koin secara atomik; gagal kalau saldo kurang.
+func (db *DB) TransferCoins(from, to string, amount int64) error {
+	if amount <= 0 {
+		return ErrInvalidAmount
+	}
+	if from == to {
+		return errors.New("tidak bisa transfer ke diri sendiri")
+	}
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.Exec(`UPDATE wallets SET coins = coins - ? WHERE user_id = ? AND coins >= ?`, amount, from, amount)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrInsufficient
+	}
+	if _, err := tx.Exec(`INSERT INTO wallets (user_id, coins, last_daily) VALUES (?, ?, '')
+		ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`, to, amount); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (db *DB) TopWallets(limit int) ([]Wallet, error) {
+	rows, err := db.sql.Query(`SELECT user_id, coins FROM wallets WHERE coins > 0 ORDER BY coins DESC, user_id ASC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Wallet
+	for rows.Next() {
+		var w Wallet
+		if err := rows.Scan(&w.UserID, &w.Coins); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+func (db *DB) BotPool() (int64, error) {
+	var coins int64
+	err := db.sql.QueryRow(`SELECT coins FROM bot_pool WHERE id = 1`).Scan(&coins)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return coins, err
+}
+
+func (db *DB) AddBotPool(amount int64) error {
+	if amount <= 0 {
+		return ErrInvalidAmount
+	}
+	_, err := db.sql.Exec(`INSERT INTO bot_pool (id, coins) VALUES (1, ?)
+		ON CONFLICT(id) DO UPDATE SET coins = coins + excluded.coins`, amount)
+	return err
+}
+
+// RobPenaltyToPool memotong denda gagal rampok dari dompet pelaku dan
+// memasukkannya ke kas bot (bot_pool) secara atomik.
+func (db *DB) RobPenaltyToPool(attackerID string, penalty int64) (int64, error) {
+	if penalty <= 0 {
+		return 0, ErrInvalidAmount
+	}
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.Exec(`UPDATE wallets SET coins = coins - ? WHERE user_id = ? AND coins >= ?`, penalty, attackerID, penalty)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if n == 0 {
+		return 0, ErrInsufficient
+	}
+	if _, err := tx.Exec(`INSERT INTO bot_pool (id, coins) VALUES (1, ?)
+		ON CONFLICT(id) DO UPDATE SET coins = coins + excluded.coins`, penalty); err != nil {
+		return 0, err
+	}
+	var balance int64
+	if err := tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, attackerID).Scan(&balance); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return balance, nil
+}
+
+// WalletRank mengembalikan peringkat koin (1 = terbanyak) dan jumlah dompet.
+func (db *DB) WalletRank(userID string) (rank, total int, err error) {
+	var coins int64
+	if err = db.sql.QueryRow(`SELECT COALESCE((SELECT coins FROM wallets WHERE user_id = ?), 0)`, userID).Scan(&coins); err != nil {
+		return 0, 0, err
+	}
+	var higher int
+	if err = db.sql.QueryRow(`SELECT COUNT(*) FROM wallets WHERE coins > ?`, coins).Scan(&higher); err != nil {
+		return 0, 0, err
+	}
+	if err = db.sql.QueryRow(`SELECT COUNT(*) FROM wallets`).Scan(&total); err != nil {
+		return 0, 0, err
+	}
+	return higher + 1, total, nil
+}

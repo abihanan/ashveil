@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 
 	"go.mau.fi/whatsmeow/types"
-	"go.mau.fi/whatsmeow/types/events"
 
 	"ashveil/internal/db"
 	"ashveil/internal/guard"
@@ -20,7 +19,8 @@ const suggestionDigestHour = 21
 const maxSuggestionRunes = 500
 const maxSuggestionsInDigest = 20
 
-func (b *bot) handleSaran(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
+func (b *bot) handleSaran(r *cmdRequest) error {
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	if isGroup {
 		return b.replyText(ctx, chat, evt, "Kirim saran lewat chat pribadi bot ya, biar tidak terlihat orang lain.")
 	}
@@ -35,7 +35,7 @@ func (b *bot) handleSaran(ctx context.Context, evt *events.Message, chat types.J
 	if name == "" {
 		name = "Tanpa nama"
 	}
-	if err := b.db.AddSuggestion(walletID(info), name, text, time.Now().UnixMilli()); err != nil {
+	if err := b.suggestions.AddSuggestion(walletID(info), name, text, time.Now().UnixMilli()); err != nil {
 		return err
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf("Makasih! Saranmu sudah dicatat dan akan disampaikan ke pemilik bot mulai jam %02d:00 WIB.", suggestionDigestHour))
@@ -69,7 +69,7 @@ func formatSuggestionDigest(list []db.Suggestion) string {
 // flushSuggestions mengirim saran yang belum terkirim ke owner mulai jam
 // suggestionDigestHour WIB; hanya jumlahnya yang dicatat ke log, bukan isinya.
 func (b *bot) flushSuggestions() {
-	if !b.client.IsConnected() {
+	if !b.wa.IsConnected() {
 		return
 	}
 	now := time.Now().In(wibLocation())
@@ -80,7 +80,7 @@ func (b *bot) flushSuggestions() {
 	if !ok {
 		return
 	}
-	pending, err := b.db.PendingSuggestions()
+	pending, err := b.suggestions.PendingSuggestions()
 	if err != nil {
 		fmt.Println("[error] ambil saran:", err)
 		return
@@ -98,7 +98,7 @@ func (b *bot) flushSuggestions() {
 	for _, s := range pending {
 		ids = append(ids, s.ID)
 	}
-	if err := b.db.MarkSuggestionsDelivered(ids, now.UnixMilli()); err != nil {
+	if err := b.suggestions.MarkSuggestionsDelivered(ids, now.UnixMilli()); err != nil {
 		fmt.Println("[error] tandai saran terkirim:", err)
 		return
 	}

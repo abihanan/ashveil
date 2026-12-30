@@ -93,6 +93,21 @@ type gameState interface {
 	updatedAt() time.Time
 }
 
+// GamePrompt adalah hasil memulai game: teks prompt, atau gambar + caption.
+type GamePrompt struct {
+	Text     string
+	ImageURL string
+	Caption  string
+}
+
+// Game adalah satu jenis game di tabel gameTable: kunci, cara mulai, dan cara
+// memeriksa jawaban teks. State, TTL, dan hadiah tetap milik GameManager.
+type Game interface {
+	Key() string
+	Start(g *GameManager, key string, diff Difficulty, stake int64) GamePrompt
+	Answer(g *GameManager, key, text string) (reply string, done, won bool)
+}
+
 type tebakAngkaState struct {
 	target, tries int
 	maxRange      int
@@ -196,6 +211,7 @@ type GameManager struct {
 	mu      sync.Mutex
 	states  map[string]gameState
 	rewards map[string]int64
+	active  map[string]string // key -> kunci game dari gameTable
 	rng     *rand.Rand
 	now     func() time.Time
 }
@@ -204,6 +220,7 @@ func NewGameManager() *GameManager {
 	return &GameManager{
 		states:  map[string]gameState{},
 		rewards: map[string]int64{},
+		active:  map[string]string{},
 		rng:     rand.New(rand.NewSource(time.Now().UnixNano())),
 		now:     time.Now,
 	}
@@ -222,6 +239,11 @@ func (g *GameManager) cleanupLocked() {
 	for k := range g.rewards {
 		if _, ok := g.states[k]; !ok {
 			delete(g.rewards, k)
+		}
+	}
+	for k := range g.active {
+		if _, ok := g.states[k]; !ok {
+			delete(g.active, k)
 		}
 	}
 	if len(g.states) >= maxGameStates {
@@ -246,6 +268,7 @@ func (g *GameManager) getLocked(key string) gameState {
 	}
 	if g.now().Sub(s.updatedAt()) > gameTTL {
 		delete(g.states, key)
+		delete(g.active, key)
 		return nil
 	}
 	return s
@@ -313,10 +336,6 @@ func (g *GameManager) Suit(player string) (bot, result string, ok bool) {
 	return b, SuitResult(p, b), true
 }
 
-func (g *GameManager) StartTebakAngka(key string) string {
-	return g.StartTebakAngkaDiff(key, DifficultySedang, 0)
-}
-
 // StartTebakAngkaDiff memulai tebak angka dengan rentang dan percobaan per level:
 // mudah 1-50 (10x), sedang 1-100 (7x), sulit 1-1000 (10x).
 func (g *GameManager) StartTebakAngkaDiff(key string, diff Difficulty, stake int64) string {
@@ -361,10 +380,6 @@ func (g *GameManager) GuessTebakAngka(key string, guess int) (string, bool, bool
 	default:
 		return fmt.Sprintf("Terlalu besar! (percobaan %d/%d)", s.tries, maxTries), false, false
 	}
-}
-
-func (g *GameManager) StartKuismath(key string) string {
-	return g.StartKuismathDiff(key, DifficultySedang, 0)
 }
 
 // StartKuismathDiff memulai soal matematika per level: mudah hanya + dan -
@@ -472,10 +487,6 @@ var tebakBankHard = []tebakEntry{
 	{"Kecerdasan buatan yang canggih", "kecerdasan"},
 }
 
-func (g *GameManager) StartTebak(key string) string {
-	return g.StartTebakDiff(key, DifficultySedang, 0)
-}
-
 // StartTebakDiff memulai tebak kata dengan bank kata per level: mudah kata
 // pendek (bank lama), sedang kata menengah, sulit kata panjang.
 func (g *GameManager) StartTebakDiff(key string, diff Difficulty, stake int64) string {
@@ -574,10 +585,6 @@ func WordleFeedback(guess, answer string) string {
 	return string(out)
 }
 
-func (g *GameManager) StartKatla(key string) string {
-	return g.StartKatlaDiff(key, DifficultySedang, 0)
-}
-
 // StartKatlaDiff memulai katla dengan kesempatan per level: mudah 8,
 // sedang 6, sulit 4.
 func (g *GameManager) StartKatlaDiff(key string, diff Difficulty, stake int64) string {
@@ -661,10 +668,6 @@ func maskWord(word string, used map[rune]bool) string {
 		out = append(out, ' ')
 	}
 	return strings.TrimSpace(string(out))
-}
-
-func (g *GameManager) StartHangman(key string) string {
-	return g.StartHangmanDiff(key, DifficultySedang, 0)
 }
 
 // StartHangmanDiff memulai hangman dengan kata dan batas salah per level:
@@ -759,10 +762,6 @@ var familyBank = []familyEntry{
 	{"Sebutkan hewan peliharaan", []string{"kucing", "anjing", "ikan", "burung", "kelinci"}},
 	{"Sebutkan alat tulis", []string{"pensil", "pulpen", "penghapus", "penggaris", "buku"}},
 	{"Sebutkan makanan khas Indonesia", []string{"rendang", "sate", "nasi goreng", "soto", "bakso"}},
-}
-
-func (g *GameManager) StartFamily100(key string) string {
-	return g.StartFamily100Diff(key, DifficultySedang, 0)
 }
 
 // StartFamily100Diff memulai family100 per level; sulit membatasi jawaban
@@ -867,10 +866,6 @@ func tttFull(b [9]byte) bool {
 	return true
 }
 
-func (g *GameManager) StartTicTacToe(key string) string {
-	return g.StartTicTacToeDiff(key, DifficultySedang, 0)
-}
-
 // StartTicTacToeDiff memulai tic-tac-toe per level: mudah bot acak, sedang
 // bot heuristik (menang/blokir/tengah), sulit bot minimax (tidak terkalahkan).
 func (g *GameManager) StartTicTacToeDiff(key string, diff Difficulty, stake int64) string {
@@ -918,10 +913,6 @@ func (g *GameManager) MoveTicTacToe(key string, pos int) (string, bool, bool) {
 		return renderTTT(s.board) + "\n🤝 Seri!", true, false
 	}
 	return renderTTT(s.board) + "\nGiliranmu (X): .ttc <1-9>", false, false
-}
-
-func (g *GameManager) tttBotMove(b [9]byte) int {
-	return g.tttBotMoveDiff(b, DifficultySedang)
 }
 
 func (g *GameManager) tttBotMoveDiff(b [9]byte, diff Difficulty) int {
@@ -1090,10 +1081,6 @@ var kuisBankHard = []kuisEntry{
 	{"Penemu bola lampu pijar yang dipatenkan?", []string{"Thomas Edison", "Nikola Tesla", "Alexander Graham Bell", "Guglielmo Marconi"}, 0},
 }
 
-func (g *GameManager) StartKuis(key string) string {
-	return g.StartKuisDiff(key, DifficultySedang, 0)
-}
-
 // StartKuisDiff memulai kuis dengan bank soal per level.
 func (g *GameManager) StartKuisDiff(key string, diff Difficulty, stake int64) string {
 	bank := kuisBank
@@ -1191,10 +1178,6 @@ var lontongBank = []lontongEntry{
 	{"Apa yang semakin terbakar semakin kecil?", []string{"lilin"}, "Lilin makin pendek saat terbakar."},
 }
 
-func (g *GameManager) StartCaklontong(key string) string {
-	return g.StartCaklontongDiff(key, DifficultySedang, 0)
-}
-
 // StartCaklontongDiff memulai caklontong dengan kesempatan per level:
 // mudah 5, sedang 3, sulit 1.
 func (g *GameManager) StartCaklontongDiff(key string, diff Difficulty, stake int64) string {
@@ -1254,10 +1237,6 @@ var emojiBank = []emojiEntry{
 	{"🌳🏠", []string{"rumah pohon"}},
 	{"🥚🍳", []string{"telur dadar", "telur goreng"}},
 	{"🐔🍗", []string{"ayam goreng", "ayam"}},
-}
-
-func (g *GameManager) StartTebakEmoji(key string) string {
-	return g.StartTebakEmojiDiff(key, DifficultySedang, 0)
 }
 
 // StartTebakEmojiDiff memulai tebak emoji dengan kesempatan per level:
@@ -1339,10 +1318,6 @@ var benderaBank = []benderaEntry{
 	{"🇳🇿", "Selandia Baru", []string{"new zealand"}},
 }
 
-func (g *GameManager) StartTebakBendera(key string) string {
-	return g.StartTebakBenderaDiff(key, DifficultySedang, 0)
-}
-
 // StartTebakBenderaDiff memulai tebak bendera dengan kesempatan per level:
 // mudah 5, sedang 3, sulit 1.
 func (g *GameManager) StartTebakBenderaDiff(key string, diff Difficulty, stake int64) string {
@@ -1381,102 +1356,4 @@ func (g *GameManager) AnswerTebakBendera(key, answer string) (string, bool, bool
 		return fmt.Sprintf("Kesempatan habis. Itu bendera %s.", s.name), true, false
 	}
 	return fmt.Sprintf("❌ Bukan, coba lagi! Sisa %d kesempatan.", maxTries-s.tries), false, false
-}
-
-// HandleText memproses jawaban game berupa teks biasa. handled=false berarti
-// teks bukan jawaban game yang sedang berjalan.
-func (g *GameManager) HandleText(key, text string) (reply string, handled, done, won bool) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return "", false, false, false
-	}
-	g.mu.Lock()
-	state := g.getLocked(key)
-	g.mu.Unlock()
-	if state == nil {
-		return "", false, false, false
-	}
-	switch state.(type) {
-	case *tebakAngkaState:
-		n, err := strconv.Atoi(text)
-		if err != nil {
-			return "", false, false, false
-		}
-		reply, done, won = g.GuessTebakAngka(key, n)
-		return reply, true, done, won
-	case *kuismathState:
-		n, err := strconv.Atoi(text)
-		if err != nil {
-			return "", false, false, false
-		}
-		reply, done, won = g.AnswerKuismath(key, n)
-		return reply, true, done, won
-	case *tebakState:
-		if len([]rune(text)) > 40 {
-			return "", false, false, false
-		}
-		reply, done, won = g.AnswerTebak(key, text)
-		return reply, true, done, won
-	case *katlaState:
-		w := normalizeWord(text)
-		if !isFiveLetters(w) {
-			return "", false, false, false
-		}
-		reply, done, won = g.GuessKatla(key, text)
-		return reply, true, done, won
-	case *hangmanState:
-		r := []rune(text)
-		if len(r) > 30 {
-			return "", false, false, false
-		}
-		reply, done, won = g.GuessHangman(key, text)
-		return reply, true, done, won
-	case *familyState:
-		if len([]rune(text)) > 40 {
-			return "", false, false, false
-		}
-		reply, done, won = g.GuessFamily100(key, text)
-		return reply, true, done, won
-	case *tttState:
-		n, err := strconv.Atoi(text)
-		if err != nil || n < 1 || n > 9 {
-			return "", false, false, false
-		}
-		reply, done, won = g.MoveTicTacToe(key, n)
-		return reply, true, done, won
-	case *kuisState:
-		if len([]rune(text)) > 40 {
-			return "", false, false, false
-		}
-		if _, valid := kuisIndex(state.(*kuisState), text); !valid {
-			return "", false, false, false
-		}
-		reply, done, won = g.AnswerKuis(key, text)
-		return reply, true, done, won
-	case *lontongState:
-		if len([]rune(text)) > 40 {
-			return "", false, false, false
-		}
-		reply, done, won = g.AnswerCaklontong(key, text)
-		return reply, true, done, won
-	case *emojiState:
-		if len([]rune(text)) > 40 {
-			return "", false, false, false
-		}
-		reply, done, won = g.AnswerTebakEmoji(key, text)
-		return reply, true, done, won
-	case *benderaState:
-		if len([]rune(text)) > 40 {
-			return "", false, false, false
-		}
-		reply, done, won = g.AnswerTebakBendera(key, text)
-		return reply, true, done, won
-	case *bankGameState:
-		if len([]rune(text)) > 80 {
-			return "", false, false, false
-		}
-		reply, done, won = g.AnswerBankGame(key, text)
-		return reply, true, done, won
-	}
-	return "", false, false, false
 }

@@ -26,7 +26,7 @@ import (
 	"ashveil/internal/config"
 	"ashveil/internal/db"
 	"ashveil/internal/guard"
-	"ashveil/internal/tools"
+	"ashveil/internal/media"
 )
 
 const (
@@ -38,12 +38,30 @@ var (
 )
 
 type bot struct {
-	cfg    config.Config
-	db     *db.DB
-	ai     *ai.Client
-	client *whatsmeow.Client
+	cfg         config.Config
+	wallet      db.WalletStore
+	settings    db.SettingsStore
+	reminders   db.ReminderStore
+	afk         db.AFKStore
+	mediaStore  db.MediaStore
+	stats       db.StatsStore
+	profiles    db.ProfileStore
+	redeemStore db.RedeemStore
+	loans       db.LoanStore
+	investments db.InvestmentStore
+	market      db.MarketStore
+	missions    db.MissionStore
+	shop        db.ShopStore
+	suggestions db.SuggestionStore
+	ai          *ai.Client
+	aiSettings  *aiSettings
+	wa          waTransport
+	media       *media.FFmpeg
 
 	reminderMu sync.Mutex
+
+	stickerMu      sync.Mutex
+	stickerPending map[string]*stickerPending
 
 	presenceMu sync.Mutex
 	presence   map[string]bool
@@ -53,8 +71,7 @@ type bot struct {
 	lottery    *commands.LotteryManager
 	loanVerify *commands.LoanVerifyManager
 
-	personalityFile string  // kosong = personalities.md di folder kerja
-	ttsTempo        float64 // 0 = normal (1)
+	ttsTempo float64 // 0 = normal (1)
 
 	startedAt time.Time
 
@@ -82,6 +99,23 @@ func (b *bot) takeRestart() bool {
 	b.stopMu.Lock()
 	defer b.stopMu.Unlock()
 	return b.restartRequested
+}
+
+// refreshAIClient menyusun ulang konfigurasi AI dari setting terbaru dan
+// menerapkannya ke client dalam satu panggilan.
+func (b *bot) refreshAIClient() {
+	if b.aiSettings == nil || b.ai == nil {
+		return
+	}
+	b.aiSettings.apply(b.ai, commands.MenuText(commandInfos(), "lengkap"), commands.MenuText(commandInfos()))
+}
+
+// aiChatAllowed menggabungkan saklar owner (aiSettings) dan pengaturan grup "ai".
+func (b *bot) aiChatAllowed(chat types.JID, isGroup bool) bool {
+	if b.aiSettings != nil && !b.aiSettings.chatEnabled() {
+		return false
+	}
+	return b.groupCategoryOn(chat, isGroup, "ai")
 }
 
 // Run menyiapkan database, koneksi WhatsApp, dan menjalankan bot sampai
@@ -121,16 +155,11 @@ func Run() error {
 
 	client := whatsmeow.NewClient(device, nil)
 	aiClient := ai.New(cfg.GeminiAPIKey, cfg.GeminiModel)
-	aiClient.SetMenu(commands.MenuText("lengkap"))
-	aiClient.SetMenuSummary(commands.MenuText())
-	aiClient.SetDataFile("data.md")
-	aiClient.SetOpenRouterKey(cfg.OpenRouterAPIKey)
-	aiClient.SetTTSModel(cfg.OpenRouterTTSModel, cfg.OpenRouterTTSVoice)
 	b := &bot{
 		cfg:          cfg,
-		db:           store,
 		ai:           aiClient,
-		client:       client,
+		wa:           newWAClient(client),
+		media:        media.NewFFmpeg(),
 		presence:     map[string]bool{},
 		games:        commands.NewGameManager(),
 		ww:           commands.NewWerewolfManager(),
@@ -141,16 +170,17 @@ func Run() error {
 		downloadLast: map[string]time.Time{},
 		stopCh:       make(chan struct{}),
 	}
-	b.ensureDefaultAIPersonas()
-	aiClient.SetNames(b.aiNames())
-	b.applyAIPersonalities(b.effectivePersonalities())
-	switch n := len(b.loadPersonalityMarkdown()); {
+	attachStore(b, store)
+	b.aiSettings = newAISettings(cfg, b.settings, b.profiles)
+	b.aiSettings.ensureDefaultPersonas()
+	b.aiSettings.apply(aiClient, commands.MenuText(commandInfos(), "lengkap"), commands.MenuText(commandInfos()))
+	switch n := len(b.aiSettings.loadPersonalityMarkdown()); {
 	case n > 0:
-		fmt.Printf("[info] kepribadian dari %s dimuat untuk %d nama AI\n", b.personalityPath(), n)
-	case !fileExists(b.personalityPath()):
-		fmt.Printf("[warn] %s tidak ditemukan (dicari dari folder kerja bot dan folder binary) — kepribadian AI memakai bawaan database/perintah\n", b.personalityPath())
+		fmt.Printf("[info] kepribadian dari %s dimuat untuk %d nama AI\n", b.aiSettings.personalityPath(), n)
+	case !fileExists(b.aiSettings.personalityPath()):
+		fmt.Printf("[warn] %s tidak ditemukan (dicari dari folder kerja bot dan folder binary) — kepribadian AI memakai bawaan database/perintah\n", b.aiSettings.personalityPath())
 	default:
-		fmt.Printf("[warn] %s dimuat tapi tidak ada bagian yang cocok dengan nama AI aktif (%s)\n", b.personalityPath(), strings.Join(b.aiNames(), ", "))
+		fmt.Printf("[warn] %s dimuat tapi tidak ada bagian yang cocok dengan nama AI aktif (%s)\n", b.aiSettings.personalityPath(), strings.Join(b.aiSettings.names(), ", "))
 	}
 
 	client.AddEventHandler(b.handleEvent)
@@ -188,12 +218,13 @@ func Run() error {
 
 // pair menampilkan QR di terminal sampai berhasil dipindai.
 func (b *bot) pair() bool {
-	qrChan, err := b.client.GetQRChannel(context.Background())
+	wa := b.wa.(*waClient)
+	qrChan, err := wa.GetQRChannel(context.Background())
 	if err != nil {
 		fmt.Println("Gagal menyiapkan QR:", err)
 		return false
 	}
-	if err := b.client.Connect(); err != nil {
+	if err := wa.Connect(); err != nil {
 		fmt.Println("Gagal terhubung:", err)
 		return false
 	}
@@ -239,6 +270,9 @@ func (b *bot) reminderLoop(ctx context.Context) {
 		case <-ticker.C:
 			b.flushReminders()
 			b.flushSuggestions()
+			b.stickerMu.Lock()
+			b.cleanupStickerPendingLocked(time.Now())
+			b.stickerMu.Unlock()
 		}
 	}
 }
@@ -246,14 +280,14 @@ func (b *bot) reminderLoop(ctx context.Context) {
 // flushReminders mengirim pengingat yang sudah waktunya; yang terlewat
 // saat bot mati dikirim juga, diberi tanda terlambat.
 func (b *bot) flushReminders() {
-	if !b.client.IsConnected() {
+	if !b.wa.IsConnected() {
 		return
 	}
 	b.reminderMu.Lock()
 	defer b.reminderMu.Unlock()
 
 	now := time.Now().UnixMilli()
-	due, err := b.db.DueReminders(now)
+	due, err := b.reminders.DueReminders(now)
 	if err != nil {
 		fmt.Println("[error] ambil pengingat:", err)
 		return
@@ -262,7 +296,7 @@ func (b *bot) flushReminders() {
 		jid, err := types.ParseJID(r.JID)
 		if err != nil {
 			fmt.Println("[error] JID pengingat tidak valid:", err)
-			if err := b.db.DeleteReminder(r.ID); err != nil {
+			if err := b.reminders.DeleteReminder(r.ID); err != nil {
 				fmt.Println("[error] hapus pengingat:", err)
 			}
 			continue
@@ -273,13 +307,13 @@ func (b *bot) flushReminders() {
 		}
 		text += ": " + r.Message
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		_, err = b.client.SendMessage(ctx, jid, &waE2E.Message{Conversation: proto.String(text)})
+		err = b.wa.SendMessage(ctx, jid, &waE2E.Message{Conversation: proto.String(text)})
 		cancel()
 		if err != nil {
 			fmt.Println("[error] kirim pengingat:", err)
 			continue
 		}
-		if err := b.db.DeleteReminder(r.ID); err != nil {
+		if err := b.reminders.DeleteReminder(r.ID); err != nil {
 			fmt.Println("[error] hapus pengingat:", err)
 		}
 	}
@@ -382,8 +416,10 @@ func (b *bot) processMessage(evt *events.Message) error {
 		return b.handleCommand(ctx, evt, chat, isGroup, cmd, args, info)
 	}
 
-	if strings.TrimSpace(text) == "" {
+	if trimmed := strings.TrimSpace(text); trimmed == "" {
 		return nil
+	} else if handled, err := b.handleStickerChoice(ctx, evt, chat, trimmed, info); handled {
+		return err
 	}
 	b.clearAFKIfSet(ctx, evt, chat, info)
 	if isGroup {
@@ -395,7 +431,7 @@ func (b *bot) processMessage(evt *events.Message) error {
 	key := historyKey(info)
 	if b.groupCategoryOn(chat, isGroup, "game") {
 		reward := b.games.Reward(key)
-		reply, handled, done, won := b.games.HandleText(key, text)
+		reply, handled, done, won := b.games.Answer(key, text)
 		if handled {
 			return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
 		}
@@ -411,7 +447,13 @@ func (b *bot) processMessage(evt *events.Message) error {
 
 	botUsers := b.botUserParts()
 	ci := contextInfo(msg)
-	clean, calledName, wake := guard.ExtractBotPromptMatch(text, b.aiNames())
+	var names []string
+	if b.aiSettings != nil {
+		names = b.aiSettings.names()
+	} else {
+		names = []string{config.DefaultNamaBot}
+	}
+	clean, calledName, wake := guard.ExtractBotPromptMatch(text, names)
 	if !wake {
 		clean = strings.TrimSpace(mentionRe.ReplaceAllString(text, ""))
 	}
@@ -429,7 +471,7 @@ func (b *bot) processMessage(evt *events.Message) error {
 	}
 	actx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	answer, err := b.ai.AskWithProfileAs(actx, historyKey(info), clean, quotedText(ci), b.aiProfileFor(info), calledName)
+	answer, err := b.ai.AskWithProfileAs(actx, historyKey(info), clean, quotedText(ci), b.aiSettings.profileFor(walletID(info)), calledName)
 	if err != nil {
 		return err
 	}
@@ -437,225 +479,8 @@ func (b *bot) processMessage(evt *events.Message) error {
 }
 
 func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types.JID, isGroup bool, cmd, args string, info types.MessageInfo) error {
-	switch cmd {
-	case "ping":
-		return b.replyText(ctx, chat, evt, "pong")
-	case "menu":
-		return b.replyText(ctx, chat, evt, commands.MenuText(args))
-	case "help":
-		return b.handleHelp(ctx, evt, chat, args)
-	case "reset":
-		b.ai.Reset(historyKey(info))
-		return b.replyText(ctx, chat, evt, "Riwayat chat sudah direset.")
-	case "tanya":
-		return b.handleTanya(ctx, evt, chat, args, info)
-	case "profile", "profil":
-		return b.handleProfile(ctx, evt, chat, args, info, isGroup)
-	case "profilai", "aiprofile", "aiprofil":
-		return b.handleProfileAI(ctx, evt, chat, args, info)
-	case "stiker", "sticker", "s":
-		return b.handleSticker(ctx, evt, chat)
-	case "ingatkan":
-		return b.handleIngatkan(ctx, evt, chat, args)
-	case "runtime", "rt":
-		return b.handleRuntime(ctx, evt, chat)
-	case "owner":
-		return b.handleOwnerContact(ctx, evt, chat)
-	case "donasi", "donate", "saweria", "support":
-		return b.handleDonasi(ctx, evt, chat)
-	case "setsaweria", "setdonasi":
-		return b.handleSetSaweria(ctx, evt, chat, args)
-	case "afk":
-		return b.handleAFK(ctx, evt, chat, args)
-	case "ringkas":
-		return b.handleRingkas(ctx, evt, chat, args)
-	case "saran":
-		return b.handleSaran(ctx, evt, chat, args, info, isGroup)
-	case "tts":
-		return b.handleTTS(ctx, evt, chat, args)
-	case "toqr":
-		return b.handleToQR(ctx, evt, chat, args)
-	case "toonce", "toviewonce":
-		return b.handleToOnce(ctx, evt, chat)
-	case "setexif", "exif":
-		return b.handleSetExif(ctx, evt, chat, args)
-	case "addmedia":
-		return b.handleAddMedia(ctx, evt, chat, args)
-	case "delmedia":
-		return b.handleDelMedia(ctx, evt, chat, args)
-	case "listmedia":
-		return b.handleListMedia(ctx, evt, chat)
-	case "saldo":
-		return b.handleSaldo(ctx, evt, chat, info)
-	case "daily":
-		return b.handleDaily(ctx, evt, chat, info)
-	case "transfer":
-		return b.handleTransfer(ctx, evt, chat, args, info)
-	case "peringkat":
-		return b.handlePeringkat(ctx, evt, chat)
-	case "redeem", "tebus":
-		return b.handleRedeem(ctx, evt, chat, args, info)
-	case "pinjam", "loan", "hutang":
-		return b.handlePinjam(ctx, evt, chat, args, info)
-	case "bayar", "cicil", "lunas", "bayarpinjam":
-		return b.handleBayar(ctx, evt, chat, args, info)
-	case "pinjaman", "kas", "kasbot", "cekpinjam":
-		return b.handlePinjaman(ctx, evt, chat, info)
-	case "invest", "investasi", "deposito", "dep":
-		return b.handleInvest(ctx, evt, chat, args, info)
-	case "tarikinvest", "cairinvest", "tarikdep", "cairkan":
-		return b.handleWithdrawInvest(ctx, evt, chat, info)
-	case "pasar", "market", "saham", "portofolio", "porto":
-		return b.handlePasar(ctx, evt, chat, info)
-	case "beli", "belisaham", "buy":
-		return b.handleBeli(ctx, evt, chat, args, info)
-	case "jual", "jualsaham", "sell":
-		return b.handleJual(ctx, evt, chat, args, info)
-	case "rampok", "rob", "copet", "maling":
-		return b.handleRampok(ctx, evt, chat, info, isGroup)
-	case "misi", "missions", "quest":
-		return b.handleMisi(ctx, evt, chat, args, info)
-	case "klaimmisi", "claimmisi":
-		return b.handleClaimMisi(ctx, evt, chat, info)
-	case "toko", "shop", "store":
-		return b.handleToko(ctx, evt, chat, args, info)
-	case "belitoko", "buyitem", "beligelar":
-		return b.handleBeliToko(ctx, evt, chat, args, info)
-	case "addkoin", "topup", "tambahkoin":
-		return b.handleAddCoins(ctx, evt, chat, args, info, isGroup)
-	case "buatredeem", "genredeem":
-		return b.handleCreateRedeem(ctx, evt, chat, args)
-	case "listredeem":
-		return b.handleListRedeem(ctx, evt, chat)
-	case "hapusredeem", "delredeem":
-		return b.handleDeleteRedeem(ctx, evt, chat, args)
-	case "announce", "announcement", "pengumuman", "umumkan":
-		return b.handleAnnounce(ctx, evt, chat, args)
-	case "download":
-		return b.handleDownload(ctx, evt, chat, args, info)
-	case "kick":
-		return b.handleKick(ctx, evt, chat, args)
-	case "add":
-		return b.handleAdd(ctx, evt, chat, args)
-	case "promote", "prom":
-		return b.handleRole(ctx, evt, chat, args, "promote")
-	case "demote", "dem":
-		return b.handleRole(ctx, evt, chat, args, "demote")
-	case "tagall", "tag":
-		return b.handleTagAll(ctx, evt, chat, args)
-	case "setname", "sname", "setsubject":
-		return b.handleSetName(ctx, evt, chat, args)
-	case "setdesc", "sdesc", "setdesk":
-		return b.handleSetDesc(ctx, evt, chat, args)
-	case "setppgroup", "setppgrup", "setppgc", "spgc":
-		return b.handleSetPPGroup(ctx, evt, chat, args)
-	case "editinfo", "einfo":
-		return b.handleEditInfo(ctx, evt, chat, args)
-	case "linkgroup", "linkgrup", "linkgc", "lgc":
-		return b.handleLinkGroup(ctx, evt, chat, args)
-	case "revoke", "resetlink":
-		return b.handleRevoke(ctx, evt, chat, args)
-	case "group", "grup":
-		return b.handleGroupOpenClose(ctx, evt, chat, args)
-	case "opentime", "otime":
-		return b.handleOpenCloseTime(ctx, evt, chat, args, cmd)
-	case "closetime", "ctime":
-		return b.handleOpenCloseTime(ctx, evt, chat, args, cmd)
-	case "groupsettings", "gs":
-		return b.handleGroupSettings(ctx, evt, chat, args)
-	case "listonline", "lon", "liston":
-		return b.handleListOnline(ctx, evt, chat, args)
-	case "mode":
-		return b.handleMode(ctx, evt, chat, args)
-	case "autoread", "aread":
-		return b.handleAutoread(ctx, evt, chat, args)
-	case "aichat", "ai":
-		return b.handleAIChat(ctx, evt, chat, args)
-	case "setnamaai", "setainama", "ainama":
-		return b.handleAINames(ctx, evt, chat, args)
-	case "setpersonality", "setkepribadian", "persona", "setpersona":
-		return b.handleAIPersonality(ctx, evt, chat, args)
-	case "restart", "rs":
-		return b.handleRestart(ctx, evt, chat)
-	case "shutdown", "sd":
-		return b.handleShutdown(ctx, evt, chat)
-	case "backup", "exportdata", "ambildata", "exp":
-		return b.handleBackup(ctx, evt, chat, isGroup)
-	case "block":
-		return b.handleBlock(ctx, evt, chat, args, true)
-	case "unblock":
-		return b.handleBlock(ctx, evt, chat, args, false)
-	case "leave":
-		return b.handleLeave(ctx, evt, chat, isGroup)
-	case "status":
-		return b.handleStatus(ctx, evt, chat, args)
-	case "setpp", "setppbot":
-		return b.handleSetPP(ctx, evt, chat)
-	case "tebak":
-		return b.handleTebak(ctx, evt, chat, args, info, isGroup)
-	case "kuismath", "math":
-		return b.handleKuismath(ctx, evt, chat, args, info, isGroup)
-	case "tictactoe", "ttt", "ttc":
-		return b.handleTTT(ctx, evt, chat, args, info, isGroup)
-	case "suit":
-		return b.handleSuit(ctx, evt, chat, args, info, isGroup)
-	case "suitpvp":
-		return b.handlePvp(ctx, evt, chat, "suit "+args, info, isGroup)
-	case "tanding", "pvp", "tantang":
-		return b.handlePvp(ctx, evt, chat, args, info, isGroup)
-	case "tebakangka":
-		return b.handleTebakAngka(ctx, evt, chat, args, info, isGroup)
-	case "katla":
-		return b.handleKatla(ctx, evt, chat, args, info, isGroup)
-	case "hangman":
-		return b.handleHangman(ctx, evt, chat, args, info, isGroup)
-	case "family100":
-		return b.handleFamily100(ctx, evt, chat, args, info, isGroup)
-	case "kuis", "trivia":
-		return b.handleKuis(ctx, evt, chat, args, info, isGroup)
-	case "caklontong", "lontong":
-		return b.handleCaklontong(ctx, evt, chat, args, info, isGroup)
-	case "tebakemoji", "emoji":
-		return b.handleTebakEmoji(ctx, evt, chat, args, info, isGroup)
-	case "tebakbendera", "bendera":
-		return b.handleTebakBendera(ctx, evt, chat, args, info, isGroup)
-	case "tebakgambar":
-		return b.handleBankImageGame(ctx, evt, chat, args, info, isGroup, b.games.StartTebakGambarDiff)
-	case "tebakkabupaten":
-		return b.handleBankImageGame(ctx, evt, chat, args, info, isGroup, b.games.StartTebakKabupatenDiff)
-	case "tebakkata":
-		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartTebakKataDiff)
-	case "tebakkalimat":
-		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartTebakKalimatDiff)
-	case "tebaklagu", "tebaklirik":
-		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartTebakLirikDiff)
-	case "tebaktebakan":
-		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartTebaktebakanDiff)
-	case "tekateki":
-		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartTekatekiDiff)
-	case "asahotak":
-		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartAsahOtakDiff)
-	case "siapakahaku":
-		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartSiapakahAkuDiff)
-	case "susunkata":
-		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartSusunKataDiff)
-	case "tebakkimia":
-		return b.handleBankGame(ctx, evt, chat, args, info, isGroup, b.games.StartTebakKimiaDiff)
-	case "blackjack", "bj", "21":
-		return b.handleBlackjack(ctx, evt, chat, args, info, isGroup)
-	case "slot":
-		return b.handleSlot(ctx, evt, chat, args, info, isGroup)
-	case "roulette", "roul", "rolet":
-		return b.handleRoulette(ctx, evt, chat, args, info, isGroup)
-	case "dadu", "dice":
-		return b.handleDadu(ctx, evt, chat, args, info, isGroup)
-	case "koin", "coinflip", "flip":
-		return b.handleKoin(ctx, evt, chat, args, info, isGroup)
-	case "werewolf", "ww":
-		return b.handleWerewolf(ctx, evt, chat, args, info, isGroup)
-	case "lotere", "lottery", "undian":
-		return b.handleLotere(ctx, evt, chat, args, info, isGroup)
-	default:
+	entry, ok := commandLookup[cmd]
+	if !ok {
 		// perintah tak dikenal: di pribadi beri petunjuk, di grup diam saja
 		if !isGroup {
 			return b.replyText(ctx, chat, evt, "Perintah tidak dikenal. Ketik .menu untuk lihat daftar perintah.")
@@ -663,41 +488,53 @@ func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types
 		fmt.Printf("[info] perintah tidak dikenal di grup: .%s\n", cmd)
 		return nil
 	}
+	return entry.Handler(b, &cmdRequest{
+		ctx:     ctx,
+		evt:     evt,
+		chat:    chat,
+		args:    args,
+		info:    info,
+		isGroup: isGroup,
+		cmd:     cmd,
+	})
 }
 
-func (b *bot) handleHelp(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleHelp(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if strings.TrimSpace(args) == "" {
-		return b.replyText(ctx, chat, evt, commands.MenuText())
+		return b.replyText(ctx, chat, evt, commands.MenuText(commandInfos()))
 	}
-	if help, ok := commands.HelpText(args); ok {
+	if help, ok := commands.HelpText(commandInfos(), args); ok {
 		return b.replyText(ctx, chat, evt, help)
 	}
 	return b.replyText(ctx, chat, evt, "Perintah tidak dikenal. Ketik .menu untuk lihat daftar perintah.")
 }
 
-func (b *bot) handleTanya(ctx context.Context, evt *events.Message, chat types.JID, question string, info types.MessageInfo) error {
+func (b *bot) handleTanya(r *cmdRequest) error {
+	ctx, evt, chat, question, info := r.ctx, r.evt, r.chat, r.args, r.info
 	src, ok := imageSource(evt.Message)
 	if question == "" || !ok {
 		return b.replyText(ctx, chat, evt, "Pakai: kirim gambar dengan caption .tanya <pertanyaan>, atau reply gambar dengan .tanya <pertanyaan>.")
 	}
 	dctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	buf, err := b.client.Download(dctx, src.media)
+	buf, err := b.wa.Download(dctx, src.media)
 	if err != nil {
 		return err
 	}
-	answer, err := b.ai.AskImageWithProfile(dctx, question, buf, src.mime, b.aiProfileFor(info))
+	answer, err := b.ai.AskImageWithProfile(dctx, question, buf, src.mime, b.aiSettings.profileFor(walletID(info)))
 	if err != nil {
 		return err
 	}
 	return b.replyText(ctx, chat, evt, answer)
 }
 
-func (b *bot) handleSticker(ctx context.Context, evt *events.Message, chat types.JID) error {
+func (b *bot) handleSticker(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if src, ok := imageSource(evt.Message); ok {
 		sctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 		defer cancel()
-		buf, err := b.client.Download(sctx, src.media)
+		buf, err := b.wa.Download(sctx, src.media)
 		if err != nil {
 			return err
 		}
@@ -712,37 +549,48 @@ func (b *bot) handleSticker(ctx context.Context, evt *events.Message, chat types
 	if !ok {
 		return b.replyText(ctx, chat, evt, "Kirim gambar/video dengan caption .sticker, atau reply gambar/video dengan .sticker. Video maksimal 10 detik.")
 	}
-	if vs.seconds > commands.MaxVideoStickerSeconds {
+	if vs.seconds > media.MaxVideoStickerSeconds {
 		return b.replyText(ctx, chat, evt, "Maksimal 10 detik!")
 	}
-	if vs.size > commands.MaxVideoStickerInput {
+	if vs.size > media.MaxVideoStickerInput {
 		return b.replyText(ctx, chat, evt, "Video terlalu besar (maksimal 16 MB).")
 	}
-	ffmpeg, err := tools.FindFFmpeg()
-	if err != nil {
+	if err := b.media.Check(); err != nil {
 		return errors.New("ffmpeg tidak ditemukan")
 	}
 	sctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
-	buf, err := b.client.Download(sctx, vs.media)
+	buf, err := b.wa.Download(sctx, vs.media)
 	if err != nil {
 		return err
 	}
-	sticker, err := commands.MakeVideoSticker(sctx, ffmpeg, buf)
-	if err != nil {
-		switch {
-		case errors.Is(err, commands.ErrVideoTooBig):
-			return b.replyText(ctx, chat, evt, "Video terlalu besar (maksimal 16 MB).")
-		case errors.Is(err, commands.ErrStickerTooBig):
-			return b.replyText(ctx, chat, evt, "Stiker video terlalu besar (maksimal 1 MB). Coba video yang lebih pendek.")
+
+	arg := strings.ToLower(strings.TrimSpace(args))
+	wantSound := arg == "suara" || arg == "sound" || arg == "audio" || arg == "bersuara"
+	wantPlain := arg == "gif" || arg == "biasa" || arg == "stiker" || arg == "sticker"
+
+	if wantPlain {
+		return b.finishVideoSticker(sctx, chat, evt, buf, nil)
+	}
+
+	audio, audioErr := b.media.VideoToStickerAudio(sctx, buf)
+	if wantSound {
+		if audioErr != nil {
+			fmt.Println("[error] ambil suara video stiker:", audioErr)
+			return b.replyText(ctx, chat, evt, "Suara video tidak bisa diambil: "+stickerAudioErrorText(audioErr))
 		}
-		return err
+		return b.finishVideoSticker(sctx, chat, evt, buf, audio)
 	}
-	return b.sendSticker(sctx, chat, evt, b.stickerExif(sticker), true)
+	if audioErr != nil {
+		// Video tanpa suara: langsung jadi stiker biasa.
+		return b.finishVideoSticker(sctx, chat, evt, buf, nil)
+	}
+	b.setStickerPending(evt.Info, buf)
+	return b.replyText(sctx, chat, evt, commands.StickerChoicePrompt())
 }
 
 func (b *bot) sendSticker(ctx context.Context, chat types.JID, evt *events.Message, sticker []byte, animated bool) error {
-	resp, err := b.client.Upload(ctx, sticker, whatsmeow.MediaImage)
+	resp, err := b.wa.Upload(ctx, sticker, whatsmeow.MediaImage)
 	if err != nil {
 		return err
 	}
@@ -761,16 +609,17 @@ func (b *bot) sendSticker(ctx context.Context, chat types.JID, evt *events.Messa
 	if animated {
 		msg.IsAnimated = proto.Bool(true)
 	}
-	_, err = b.client.SendMessage(ctx, chat, &waE2E.Message{StickerMessage: msg})
+	err = b.wa.SendMessage(ctx, chat, &waE2E.Message{StickerMessage: msg})
 	return err
 }
 
-func (b *bot) handleIngatkan(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleIngatkan(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	fireAt, message, err := commands.ParseReminder(args, time.Now())
 	if err != nil {
 		return b.replyText(ctx, chat, evt, commands.ReminderUsage)
 	}
-	if err := b.db.AddReminder(chat.ToNonAD().String(), fireAt.UnixMilli(), message); err != nil {
+	if err := b.reminders.AddReminder(chat.ToNonAD().String(), fireAt.UnixMilli(), message); err != nil {
 		return err
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf("Siap, pengingat \"%s\" diatur untuk %s WIB.", message, commands.FormatWIB(fireAt)))
@@ -779,7 +628,7 @@ func (b *bot) handleIngatkan(ctx context.Context, evt *events.Message, chat type
 func (b *bot) replyText(ctx context.Context, chat types.JID, evt *events.Message, text string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	_, err := b.client.SendMessage(ctx, chat, &waE2E.Message{
+	err := b.wa.SendMessage(ctx, chat, &waE2E.Message{
 		ExtendedTextMessage: &waE2E.ExtendedTextMessage{
 			Text:        proto.String(text),
 			ContextInfo: quoteContext(evt),
@@ -815,7 +664,7 @@ func senderUserParts(info types.MessageInfo) []string {
 
 func (b *bot) botUserParts() []string {
 	var out []string
-	for _, j := range []types.JID{b.client.Store.GetJID(), b.client.Store.GetLID()} {
+	for _, j := range []types.JID{b.wa.OwnJID(), b.wa.OwnLID()} {
 		if u := guard.UserPart(j.String()); u != "" {
 			out = append(out, u)
 		}

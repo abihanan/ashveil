@@ -17,7 +17,47 @@ import (
 	"ashveil/internal/guard"
 )
 
-func (b *bot) handleMode(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) isOwner(info types.MessageInfo) bool {
+	owner := guard.UserPart(b.cfg.OwnerNumber)
+	if owner == "" {
+		return false
+	}
+	cands := []types.JID{info.Sender, info.SenderAlt}
+	// di chat pribadi, lawan bicara adalah pengirim; ini juga menutup kasus
+	// pesan @lid yang tidak membawa SenderAlt berisi nomor owner.
+	if !info.IsGroup && info.Chat.Server != types.GroupServer {
+		cands = append(cands, info.Chat)
+	}
+	var resolve func(types.JID) (types.JID, error)
+	if b.wa != nil {
+		resolve = func(j types.JID) (types.JID, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			return b.wa.PhoneForLID(ctx, j)
+		}
+	}
+	return ownerMatchesJIDs(cands, owner, resolve)
+}
+
+func ownerMatchesJIDs(cands []types.JID, owner string, pnForLID func(types.JID) (types.JID, error)) bool {
+	for _, j := range cands {
+		if j.IsEmpty() {
+			continue
+		}
+		if guard.UserPart(j.String()) == owner {
+			return true
+		}
+		if j.Server == types.HiddenUserServer && pnForLID != nil {
+			if pn, err := pnForLID(j); err == nil && guard.UserPart(pn.String()) == owner {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (b *bot) handleMode(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
@@ -25,13 +65,14 @@ func (b *bot) handleMode(ctx context.Context, evt *events.Message, chat types.JI
 	if opt != "public" && opt != "self" {
 		return b.replyText(ctx, chat, evt, "Pakai: .mode public / .mode self")
 	}
-	if err := b.db.SetSetting(settingMode, opt); err != nil {
+	if err := b.settings.SetSetting(settingMode, opt); err != nil {
 		return err
 	}
 	return b.replyText(ctx, chat, evt, "Mode bot sekarang: "+opt)
 }
 
-func (b *bot) handleAutoread(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleAutoread(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
@@ -39,20 +80,21 @@ func (b *bot) handleAutoread(ctx context.Context, evt *events.Message, chat type
 	if opt != "on" && opt != "off" {
 		return b.replyText(ctx, chat, evt, "Pakai: .autoread on / .autoread off")
 	}
-	if err := b.db.SetSetting(settingAutoread, opt); err != nil {
+	if err := b.settings.SetSetting(settingAutoread, opt); err != nil {
 		return err
 	}
 	return b.replyText(ctx, chat, evt, "Autoread sekarang: "+opt)
 }
 
-func (b *bot) handleAIChat(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleAIChat(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
 	fields := strings.Fields(strings.ToLower(strings.TrimSpace(args)))
 	if len(fields) > 0 && fields[0] == "tts" {
 		state := "off"
-		if b.ttsChatEnabled() {
+		if b.aiSettings.chatTTS() {
 			state = "on"
 		}
 		if len(fields) == 1 {
@@ -62,7 +104,7 @@ func (b *bot) handleAIChat(ctx context.Context, evt *events.Message, chat types.
 		if len(fields) != 2 || (fields[1] != "on" && fields[1] != "off") {
 			return b.replyText(ctx, chat, evt, "Pakai: .aichat tts on / .aichat tts off")
 		}
-		if err := b.db.SetSetting(settingAIChatTTS, fields[1]); err != nil {
+		if err := b.aiSettings.setChatTTS(fields[1] == "on"); err != nil {
 			return err
 		}
 		if fields[1] == "on" {
@@ -74,7 +116,7 @@ func (b *bot) handleAIChat(ctx context.Context, evt *events.Message, chat types.
 	if opt != "on" && opt != "off" {
 		return b.replyText(ctx, chat, evt, "Pakai: .aichat on / .aichat off / .aichat tts on / .aichat tts off")
 	}
-	if err := b.db.SetSetting(settingAIChat, opt); err != nil {
+	if err := b.aiSettings.setChatEnabled(opt == "on"); err != nil {
 		return err
 	}
 	statusMsg := "Chat AI sekarang ON."
@@ -98,67 +140,45 @@ func (b *bot) handleAIChat(ctx context.Context, evt *events.Message, chat types.
 	return b.sendText(ctx, chat, broadcastSummary("Pengumuman status AI dikirim", sent, failed))
 }
 
-func (b *bot) handleAINames(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleAINames(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
+	s := b.aiSettings
 	raw := strings.TrimSpace(args)
 	if raw == "" {
 		return b.replyText(ctx, chat, evt, fmt.Sprintf(
 			"Nama AI sekarang: %s\nPakai: .setnamaai <nama1>, <nama2> (maks. %d nama) atau .setnamaai reset",
-			strings.Join(b.aiNames(), ", "), maxAINames))
+			strings.Join(s.names(), ", "), maxAINames))
 	}
 	switch strings.ToLower(raw) {
 	case "reset", "default", "hapus":
-		if err := b.db.SetSetting(settingAINames, ""); err != nil {
+		if err := s.resetNames(); err != nil {
 			return err
 		}
-		names := []string{b.defaultAIName()}
-		if b.ai != nil {
-			b.ai.SetNames(names)
-		}
-		b.syncPersonalitiesWithNames()
+		names := []string{s.defaultAIName()}
+		s.syncWithNames()
+		b.refreshAIClient()
 		return b.replyText(ctx, chat, evt, "Nama AI dikembalikan ke default: "+names[0])
 	}
 	names, err := normalizeAINames(raw)
 	if err != nil {
 		return b.replyText(ctx, chat, evt, "Gagal: "+err.Error()+".\nPakai: .setnamaai <nama1>, <nama2>")
 	}
-	if err := b.db.SetSetting(settingAINames, strings.Join(names, ",")); err != nil {
+	if err := s.saveNames(names); err != nil {
 		return err
 	}
-	if b.ai != nil {
-		b.ai.SetNames(names)
-	}
-	b.syncPersonalitiesWithNames()
+	s.syncWithNames()
+	b.refreshAIClient()
 	return b.replyText(ctx, chat, evt, "Nama AI sekarang: "+strings.Join(names, ", "))
 }
 
-func (b *bot) syncPersonalitiesWithNames() {
-	personas := b.aiPersonalities()
-	pruned := prunePersonalities(personas, b.aiNames())
-	if len(pruned) != len(personas) {
-		if err := b.saveAIPersonalities(pruned); err != nil {
-			fmt.Println("[error] simpan kepribadian setelah ganti nama:", err)
-			return
-		}
-	}
-	b.applyAIPersonalities(b.effectivePersonalities())
-}
-
-func findAIName(raw string, names []string) string {
-	for _, n := range names {
-		if strings.EqualFold(strings.TrimSpace(n), strings.TrimSpace(raw)) {
-			return strings.TrimSpace(n)
-		}
-	}
-	return ""
-}
-
 func (b *bot) personalityListText() string {
-	names := b.aiNames()
-	personas := b.effectivePersonalities()
-	fileP := b.loadPersonalityMarkdown()
+	s := b.aiSettings
+	names := s.names()
+	personas := s.effectivePersonalities()
+	fileP := s.loadPersonalityMarkdown()
 	var sb strings.Builder
 	sb.WriteString("Kepribadian AI per nama:\n")
 	for _, n := range names {
@@ -166,7 +186,7 @@ func (b *bot) personalityListText() string {
 		p := personas[key]
 		src := ""
 		if _, ok := fileP[key]; ok {
-			src = " (dari " + b.personalityPath() + ")"
+			src = " (dari " + s.personalityPath() + ")"
 		}
 		if p == "" {
 			p = "(belum diatur)"
@@ -186,21 +206,23 @@ func (b *bot) personalityForDisplay(name string, effective, fileP map[string]str
 	}
 	text := truncateRunesEllipsis(p, personalityDisplayRunes)
 	if _, ok := fileP[strings.ToLower(name)]; ok {
-		text += " (dari " + b.personalityPath() + ")"
+		text += " (dari " + b.aiSettings.personalityPath() + ")"
 	}
 	return text
 }
 
-func (b *bot) handleAIPersonality(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleAIPersonality(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
-	names := b.aiNames()
-	personas := b.aiPersonalities()
-	fileP := b.loadPersonalityMarkdown()
+	s := b.aiSettings
+	names := s.names()
+	personas := s.personalities()
+	fileP := s.loadPersonalityMarkdown()
 	effective := personas
 	if len(fileP) > 0 {
-		effective = b.effectivePersonalities()
+		effective = s.effectivePersonalities()
 	}
 	raw := strings.TrimSpace(args)
 	if raw == "" {
@@ -211,7 +233,7 @@ func (b *bot) handleAIPersonality(ctx context.Context, evt *events.Message, chat
 	}
 	switch strings.ToLower(raw) {
 	case "reload", "load", "refresh", "muat":
-		b.applyAIPersonalities(b.effectivePersonalities())
+		b.refreshAIClient()
 		var loaded []string
 		for _, n := range names {
 			if _, ok := fileP[strings.ToLower(n)]; ok {
@@ -221,15 +243,15 @@ func (b *bot) handleAIPersonality(ctx context.Context, evt *events.Message, chat
 		if len(loaded) == 0 {
 			return b.replyText(ctx, chat, evt, fmt.Sprintf(
 				"File %s tidak ditemukan atau tidak ada bagian \"## <nama AI>\" yang cocok dengan nama aktif (%s).",
-				b.personalityPath(), strings.Join(names, ", ")))
+				s.personalityPath(), strings.Join(names, ", ")))
 		}
 		return b.replyText(ctx, chat, evt, fmt.Sprintf(
-			"Kepribadian dimuat ulang dari %s untuk: %s", b.personalityPath(), strings.Join(loaded, ", ")))
+			"Kepribadian dimuat ulang dari %s untuk: %s", s.personalityPath(), strings.Join(loaded, ", ")))
 	case "reset", "hapus", "default":
-		if err := b.saveAIPersonalities(map[string]string{}); err != nil {
+		if err := s.savePersonalities(map[string]string{}); err != nil {
 			return err
 		}
-		b.applyAIPersonalities(b.effectivePersonalities())
+		b.refreshAIClient()
 		if len(fileP) > 0 {
 			var loaded []string
 			for _, n := range names {
@@ -237,7 +259,7 @@ func (b *bot) handleAIPersonality(ctx context.Context, evt *events.Message, chat
 					loaded = append(loaded, n)
 				}
 			}
-			return b.replyText(ctx, chat, evt, "Kepribadian via perintah dihapus. Dari "+b.personalityPath()+" masih aktif untuk: "+strings.Join(loaded, ", ")+".")
+			return b.replyText(ctx, chat, evt, "Kepribadian via perintah dihapus. Dari "+s.personalityPath()+" masih aktif untuk: "+strings.Join(loaded, ", ")+".")
 		}
 		return b.replyText(ctx, chat, evt, "Semua kepribadian AI dihapus.")
 	}
@@ -253,12 +275,12 @@ func (b *bot) handleAIPersonality(ctx context.Context, evt *events.Message, chat
 	}
 	if strings.EqualFold(rest, "hapus") || strings.EqualFold(rest, "reset") {
 		delete(personas, key)
-		if err := b.saveAIPersonalities(personas); err != nil {
+		if err := s.savePersonalities(personas); err != nil {
 			return err
 		}
-		b.applyAIPersonalities(b.effectivePersonalities())
+		b.refreshAIClient()
 		if _, ok := fileP[key]; ok {
-			return b.replyText(ctx, chat, evt, "Kepribadian "+name+" dihapus dari pengaturan perintah, tapi masih diatur "+b.personalityPath()+". Edit/hapus bagian \"## "+name+"\" di file itu, lalu .setpersonality reload.")
+			return b.replyText(ctx, chat, evt, "Kepribadian "+name+" dihapus dari pengaturan perintah, tapi masih diatur "+s.personalityPath()+". Edit/hapus bagian \"## "+name+"\" di file itu, lalu .setpersonality reload.")
 		}
 		return b.replyText(ctx, chat, evt, "Kepribadian "+name+" dihapus.")
 	}
@@ -270,17 +292,18 @@ func (b *bot) handleAIPersonality(ctx context.Context, evt *events.Message, chat
 		return b.replyText(ctx, chat, evt, fmt.Sprintf("Kepribadian maksimal %d karakter.", maxAIPersonalityRunes))
 	}
 	personas[key] = p
-	if err := b.saveAIPersonalities(personas); err != nil {
+	if err := s.savePersonalities(personas); err != nil {
 		return err
 	}
-	b.applyAIPersonalities(b.effectivePersonalities())
+	b.refreshAIClient()
 	if _, ok := fileP[key]; ok {
-		return b.replyText(ctx, chat, evt, "Kepribadian "+name+" disimpan, tapi "+b.personalityPath()+" masih menimpa untuk nama ini sampai bagian \"## "+name+"\" dihapus dari file lalu .setpersonality reload.")
+		return b.replyText(ctx, chat, evt, "Kepribadian "+name+" disimpan, tapi "+s.personalityPath()+" masih menimpa untuk nama ini sampai bagian \"## "+name+"\" dihapus dari file lalu .setpersonality reload.")
 	}
 	return b.replyText(ctx, chat, evt, "Kepribadian "+name+" disimpan: "+p)
 }
 
-func (b *bot) handleRestart(ctx context.Context, evt *events.Message, chat types.JID) error {
+func (b *bot) handleRestart(r *cmdRequest) error {
+	ctx, evt, chat := r.ctx, r.evt, r.chat
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
@@ -291,7 +314,8 @@ func (b *bot) handleRestart(ctx context.Context, evt *events.Message, chat types
 	return nil
 }
 
-func (b *bot) handleShutdown(ctx context.Context, evt *events.Message, chat types.JID) error {
+func (b *bot) handleShutdown(r *cmdRequest) error {
+	ctx, evt, chat := r.ctx, r.evt, r.chat
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
@@ -302,7 +326,8 @@ func (b *bot) handleShutdown(ctx context.Context, evt *events.Message, chat type
 	return nil
 }
 
-func (b *bot) handleBackup(ctx context.Context, evt *events.Message, chat types.JID, isGroup bool) error {
+func (b *bot) handleBackup(r *cmdRequest) error {
+	ctx, evt, chat, isGroup := r.ctx, r.evt, r.chat, r.isGroup
 	if !b.isOwner(evt.Info) {
 		fmt.Printf("[info] .backup diabaikan: pengirim bukan owner (%s)\n", senderInfo(evt.Info))
 		return nil
@@ -395,7 +420,8 @@ func (b *bot) handleBackup(ctx context.Context, evt *events.Message, chat types.
 	return nil
 }
 
-func (b *bot) handleBlock(ctx context.Context, evt *events.Message, chat types.JID, args string, block bool) error {
+func (b *bot) handleBlock(r *cmdRequest, block bool) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
@@ -431,7 +457,7 @@ func (b *bot) handleBlock(ctx context.Context, evt *events.Message, chat types.J
 	if !block {
 		action = events.BlocklistChangeActionUnblock
 	}
-	if _, err := b.client.UpdateBlocklist(bctx, tj, action, ""); err != nil {
+	if _, err := b.wa.UpdateBlocklist(bctx, tj, action, ""); err != nil {
 		fmt.Println("[error] ubah blocklist:", err)
 		if block {
 			return b.replyText(ctx, chat, evt, "Gagal memblokir kontak.")
@@ -444,7 +470,8 @@ func (b *bot) handleBlock(ctx context.Context, evt *events.Message, chat types.J
 	return b.replyText(ctx, chat, evt, "Blokir kontak sudah dibuka.")
 }
 
-func (b *bot) handleLeave(ctx context.Context, evt *events.Message, chat types.JID, isGroup bool) error {
+func (b *bot) handleLeave(r *cmdRequest) error {
+	ctx, evt, chat, isGroup := r.ctx, r.evt, r.chat, r.isGroup
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
@@ -456,14 +483,15 @@ func (b *bot) handleLeave(ctx context.Context, evt *events.Message, chat types.J
 	}
 	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if err := b.client.LeaveGroup(lctx, chat.ToNonAD()); err != nil {
+	if err := b.wa.LeaveGroup(lctx, chat.ToNonAD()); err != nil {
 		fmt.Println("[error] keluar grup:", err)
 		return b.replyText(ctx, chat, evt, "Gagal keluar dari grup.")
 	}
 	return nil
 }
 
-func (b *bot) handleStatus(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleStatus(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
@@ -471,7 +499,7 @@ func (b *bot) handleStatus(ctx context.Context, evt *events.Message, chat types.
 	if vs, ok := videoSource(evt.Message); ok {
 		dctx, cancel := context.WithTimeout(ctx, 180*time.Second)
 		defer cancel()
-		buf, err := b.client.Download(dctx, vs.media)
+		buf, err := b.wa.Download(dctx, vs.media)
 		if err != nil {
 			return err
 		}
@@ -486,7 +514,7 @@ func (b *bot) handleStatus(ctx context.Context, evt *events.Message, chat types.
 	if src, ok := imageSource(evt.Message); ok {
 		dctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 		defer cancel()
-		buf, err := b.client.Download(dctx, src.media)
+		buf, err := b.wa.Download(dctx, src.media)
 		if err != nil {
 			return err
 		}
@@ -501,7 +529,7 @@ func (b *bot) handleStatus(ctx context.Context, evt *events.Message, chat types.
 	if src, ok := findMedia(evt.Message); ok && src.kind == "audio" {
 		dctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 		defer cancel()
-		buf, err := b.client.Download(dctx, src.media)
+		buf, err := b.wa.Download(dctx, src.media)
 		if err != nil {
 			return err
 		}

@@ -11,7 +11,7 @@ auth/
 *.db
 *.db-*
 data.md
-media/
+/media/
 
 # log
 logs

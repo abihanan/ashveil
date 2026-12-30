@@ -5,7 +5,7 @@ Bot WhatsApp AI pribadi dan grup teman, ditulis dengan Go dan [whatsmeow](https:
 ## Fitur
 
 - **AI**: chat pribadi/grup (tag, reply, atau sebut nama AI; default `NAMABOT`), riwayat pendek, `.reset`, `.tanya` gambar, `.ringkas`, `.tts` (teks jadi pesan suara via OpenRouter Fish Audio; butuh `OPENROUTER_API_KEY`), asisten dari `data.md` (opsional, tidak ikut di-commit). Profil AI per pengguna (`.profilai nama|suka|catatan|hapus`) diingat sebagai konteks data saat AI menjawab. Balasan chat AI bisa dimatikan global dengan `.aichat off` (owner; otomatis mengumumkan status AI ke semua grup) atau per grup dengan `.groupsettings ai off` (admin grup); perintah lain tetap jalan. Balasan chat AI juga bisa dikirim sebagai pesan suara dengan `.aichat tts on` (owner; jawaban panjang >500 karakter tetap teks, gagal TTS otomatis fallback ke teks).
-- **Stiker & konversi**: `.sticker`/`.stiker`/`.s` (gambar & video maks. 10 detik), `.setexif`, `.toonce`, `.toqr`.
+- **Stiker & konversi**: `.sticker`/`.stiker`/`.s` (gambar & video maks. 10 detik; video bersuara ditanya mau jadi stiker biasa/GIF atau stiker bersuara dengan suara dari video, atau langsung `.sticker gif` / `.sticker suara`), `.setexif`, `.toonce`, `.toqr`.
 - **Utilitas**: `.ping`, `.menu`, `.help`, `.runtime`, `.owner`, `.ingatkan`, `.afk`, `.saran` (chat pribadi; dirangkum ke owner mulai jam 21:00 WIB).
 - **Grup**: `kick`, `add`, `promote`, `demote`, `tagall`, `setname`, `setdesc`, `setppgroup`, `editinfo`, `linkgroup`, `revoke`, `group`, `opentime`, `closetime`, `groupsettings`, `listonline`.
 - **Game**: `tebak`, `kuismath`, `tictactoe`, `suit`, `tebakangka`, `katla`, `hangman`, `family100`, `kuis`, `caklontong`, `tebakemoji`, `tebakbendera`, `tebakgambar`, `tebakkata`, `tebakkalimat`, `tebaklagu`, `tebaktebakan`, `tekateki`, `asahotak`, `siapakahaku`, `susunkata`, `tebakkimia`, `tebakkabupaten`, `werewolf` (peran dikirim lewat chat pribadi; aksi malam lewat chat pribadi bot). Semua game teks mendukung level mudah/sedang/sulit; hadiah 5/10/25 koin. Bank soal tebak* disimpan lokal (`internal/commands/gamedata/`, dari database publik BochilTeam).
@@ -30,7 +30,7 @@ Salin `.env.example` ke `.env`, lalu isi `GEMINI_API_KEY`, `GEMINI_MODEL`, `NAMA
 
 ## Kebutuhan
 
-- `ffmpeg` (dengan encoder `libwebp_anim`) untuk stiker video. Taruh binary portabel di `bin/ffmpeg.exe` (di-gitignore), atau isi `FFMPEG_PATH`, lalu `PATH`.
+- `ffmpeg` (dengan encoder `libwebp_anim` dan `libopus`) untuk stiker video & stiker bersuara. Taruh binary portabel di `bin/ffmpeg.exe` (di-gitignore), atau isi `FFMPEG_PATH`, lalu `PATH`.
 - `yt-dlp` untuk downloader. Taruh binary portabel di `bin/yt-dlp.exe` (di-gitignore), atau isi `YTDLP_PATH`.
 
 ## Jalankan

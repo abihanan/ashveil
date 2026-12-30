@@ -10,9 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"go.mau.fi/whatsmeow/types"
-	"go.mau.fi/whatsmeow/types/events"
-
 	"ashveil/internal/commands"
 	"ashveil/internal/tools"
 )
@@ -52,7 +49,8 @@ func downloadKind(path string) string {
 	return "document"
 }
 
-func (b *bot) handleDownload(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo) error {
+func (b *bot) handleDownload(r *cmdRequest) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
 	raw := strings.TrimSpace(args)
 	if raw == "" {
 		return b.replyText(ctx, chat, evt, "Pakai: .download <link http(s)>")

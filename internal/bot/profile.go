@@ -1,14 +1,10 @@
 package bot
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"go.mau.fi/whatsmeow/types"
-	"go.mau.fi/whatsmeow/types/events"
 
 	"ashveil/internal/commands"
 	"ashveil/internal/db"
@@ -16,14 +12,14 @@ import (
 )
 
 func (b *bot) recordGameStat(userID string, won bool) {
-	if err := b.db.RecordGameResult(userID, won); err != nil {
+	if err := b.stats.RecordGameResult(userID, won); err != nil {
 		fmt.Println("[error] simpan statistik game:", err)
 	}
 	b.recordMission(userID, "game")
 }
 
 func (b *bot) recordBetStat(userID string, won bool) {
-	if err := b.db.RecordBetResult(userID, won); err != nil {
+	if err := b.stats.RecordBetResult(userID, won); err != nil {
 		fmt.Println("[error] simpan statistik judi:", err)
 	}
 	b.recordMission(userID, "bet")
@@ -38,29 +34,6 @@ func (b *bot) recordOutcomes(outcomes []commands.PlayerOutcome) {
 			b.recordBetStat(o.ID, false)
 		}
 	}
-}
-
-// aiProfileFor menyusun profil pengguna sebagai teks konteks untuk AI.
-func (b *bot) aiProfileFor(info types.MessageInfo) string {
-	p, ok, err := b.db.GetAIProfile(walletID(info))
-	if err != nil {
-		fmt.Println("[error] baca profil AI:", err)
-		return ""
-	}
-	if !ok {
-		return ""
-	}
-	var lines []string
-	if p.Nickname != "" {
-		lines = append(lines, "Nama panggilan: "+p.Nickname)
-	}
-	if p.Preferences != "" {
-		lines = append(lines, "Preferensi: "+p.Preferences)
-	}
-	if p.Notes != "" {
-		lines = append(lines, "Catatan: "+p.Notes)
-	}
-	return strings.Join(lines, "\n")
 }
 
 func normalizeProfileText(s string) string {
@@ -82,7 +55,8 @@ func formatAIProfile(p db.AIProfile) string {
 	return sb.String()
 }
 
-func (b *bot) handleProfile(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
+func (b *bot) handleProfile(r *cmdRequest) error {
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	myID := walletID(info)
 	targetID := myID
 	own := true
@@ -100,25 +74,25 @@ func (b *bot) handleProfile(ctx context.Context, evt *events.Message, chat types
 		}
 	}
 
-	coins, err := b.db.Wallet(targetID)
+	coins, err := b.wallet.Wallet(targetID)
 	if err != nil {
 		return err
 	}
-	rank, total, err := b.db.WalletRank(targetID)
+	rank, total, err := b.wallet.WalletRank(targetID)
 	if err != nil {
 		return err
 	}
-	stats, err := b.db.GetUserStats(targetID)
+	stats, err := b.stats.GetUserStats(targetID)
 	if err != nil {
 		return err
 	}
-	profile, hasAI, err := b.db.GetAIProfile(targetID)
+	profile, hasAI, err := b.profiles.GetAIProfile(targetID)
 	if err != nil {
 		return err
 	}
 	afkReason, afkSince, isAFK := b.findAFK(afkJIDKeys(targetID))
 	nowMs := time.Now().UnixMilli()
-	items, _ := b.db.GetUserItems(targetID, nowMs)
+	items, _ := b.shop.GetUserItems(targetID, nowMs)
 	badge := commands.HighestBadge(items)
 
 	label := "kamu"
@@ -172,11 +146,12 @@ func (b *bot) handleProfile(ctx context.Context, evt *events.Message, chat types
 
 const profileAIUsage = "Pakai: .profilai (lihat), .profilai nama <panggilan>, .profilai suka <preferensi>, .profilai catatan <teks>, .profilai hapus"
 
-func (b *bot) handleProfileAI(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo) error {
+func (b *bot) handleProfileAI(r *cmdRequest) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
 	id := walletID(info)
 	trimmed := strings.TrimSpace(args)
 	if trimmed == "" {
-		p, _, err := b.db.GetAIProfile(id)
+		p, _, err := b.profiles.GetAIProfile(id)
 		if err != nil {
 			return err
 		}
@@ -186,7 +161,7 @@ func (b *bot) handleProfileAI(ctx context.Context, evt *events.Message, chat typ
 	sub := strings.ToLower(fields[0])
 	rest := strings.TrimSpace(strings.TrimPrefix(trimmed, fields[0]))
 
-	p, _, err := b.db.GetAIProfile(id)
+	p, _, err := b.profiles.GetAIProfile(id)
 	if err != nil {
 		return err
 	}
@@ -223,7 +198,7 @@ func (b *bot) handleProfileAI(ctx context.Context, evt *events.Message, chat typ
 	case "hapus", "reset", "clear":
 		switch strings.ToLower(normalizeProfileText(rest)) {
 		case "":
-			if err := b.db.DeleteAIProfile(id); err != nil {
+			if err := b.profiles.DeleteAIProfile(id); err != nil {
 				return err
 			}
 			return b.replyText(ctx, chat, evt, "Profil AI kamu sudah dihapus.")
@@ -241,13 +216,13 @@ func (b *bot) handleProfileAI(ctx context.Context, evt *events.Message, chat typ
 	}
 
 	if p.Nickname == "" && p.Preferences == "" && p.Notes == "" {
-		if err := b.db.DeleteAIProfile(id); err != nil {
+		if err := b.profiles.DeleteAIProfile(id); err != nil {
 			return err
 		}
 		return b.replyText(ctx, chat, evt, "Profil AI kamu sekarang kosong.")
 	}
 	p.UpdatedAt = time.Now().UnixMilli()
-	if err := b.db.SaveAIProfile(p); err != nil {
+	if err := b.profiles.SaveAIProfile(p); err != nil {
 		return err
 	}
 	return b.replyText(ctx, chat, evt, "🧠 Profil AI diperbarui:\n"+formatAIProfile(p))

@@ -4,10 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"go.mau.fi/whatsmeow/types"
-	"go.mau.fi/whatsmeow/types/events"
+	"time"
 )
 
 const announcementPrefix = "📢 *PENGUMUMAN*\n\n"
@@ -26,7 +25,7 @@ func formatAnnouncement(args string) string {
 func (b *bot) joinedGroupJIDs(ctx context.Context) ([]types.JID, error) {
 	gctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	groups, err := b.client.GetJoinedGroups(gctx)
+	groups, err := b.wa.GetJoinedGroups(gctx)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +68,8 @@ func broadcastSummary(prefix string, sent, failed int) string {
 	return msg
 }
 
-func (b *bot) handleAnnounce(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleAnnounce(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !b.isOwner(evt.Info) {
 		return nil
 	}

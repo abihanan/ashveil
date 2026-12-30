@@ -1,13 +1,9 @@
 package bot
 
 import (
-	"context"
 	"fmt"
 	"math/rand/v2"
 	"time"
-
-	"go.mau.fi/whatsmeow/types"
-	"go.mau.fi/whatsmeow/types/events"
 
 	"ashveil/internal/commands"
 )
@@ -47,7 +43,8 @@ func (b *bot) markRobCooldown(attackerID, targetID string, now time.Time) {
 	b.robTargetLast[targetID] = now
 }
 
-func (b *bot) handleRampok(ctx context.Context, evt *events.Message, chat types.JID, info types.MessageInfo, isGroup bool) error {
+func (b *bot) handleRampok(r *cmdRequest) error {
+	ctx, evt, chat, info, isGroup := r.ctx, r.evt, r.chat, r.info, r.isGroup
 	if !isGroup {
 		return b.replyText(ctx, chat, evt, "Rampok hanya bisa dilakukan di grup.")
 	}
@@ -68,7 +65,7 @@ func (b *bot) handleRampok(ctx context.Context, evt *events.Message, chat types.
 	}
 
 	now := time.Now()
-	if items, err := b.db.GetUserItems(targetID, now.UnixMilli()); err == nil {
+	if items, err := b.shop.GetUserItems(targetID, now.UnixMilli()); err == nil {
 		if exp, protected := items["PERISAI"]; protected && exp > now.UnixMilli() {
 			return b.replyText(ctx, chat, evt, "🛡️ Rampok gagal! Target sedang dilindungi Perisai Anti-Rampok.")
 		}
@@ -77,14 +74,14 @@ func (b *bot) handleRampok(ctx context.Context, evt *events.Message, chat types.
 		return b.replyText(ctx, chat, evt, msg)
 	}
 
-	attackerBal, err := b.db.Wallet(attackerID)
+	attackerBal, err := b.wallet.Wallet(attackerID)
 	if err != nil {
 		return err
 	}
 	if attackerBal < commands.MinRobAttackerBal {
 		return b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo kamu minimal %d koin untuk merampok (jaminan denda kalau tertangkap).", commands.MinRobAttackerBal))
 	}
-	targetBal, err := b.db.Wallet(targetID)
+	targetBal, err := b.wallet.Wallet(targetID)
 	if err != nil {
 		return err
 	}
@@ -96,17 +93,17 @@ func (b *bot) handleRampok(ctx context.Context, evt *events.Message, chat types.
 	b.markRobCooldown(attackerID, targetID, now)
 
 	if outcome.Success {
-		if err := b.db.TransferCoins(targetID, attackerID, outcome.Amount); err != nil {
+		if err := b.wallet.TransferCoins(targetID, attackerID, outcome.Amount); err != nil {
 			return err
 		}
-		newBal, _ := b.db.Wallet(attackerID)
+		newBal, _ := b.wallet.Wallet(attackerID)
 		return b.replyText(ctx, chat, evt, fmt.Sprintf(
 			"🥷 Rampok berhasil! Kamu mencuri %d koin!\n🪙 Saldo sekarang: %d koin",
 			outcome.Amount, newBal,
 		))
 	}
 
-	newBal, err := b.db.RobPenaltyToPool(attackerID, outcome.Amount)
+	newBal, err := b.wallet.RobPenaltyToPool(attackerID, outcome.Amount)
 	if err != nil {
 		return err
 	}

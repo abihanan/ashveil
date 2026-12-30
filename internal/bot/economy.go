@@ -18,16 +18,18 @@ import (
 
 const dailyReward int64 = 100
 
-func (b *bot) handleSaldo(ctx context.Context, evt *events.Message, chat types.JID, info types.MessageInfo) error {
-	coins, err := b.db.Wallet(walletID(info))
+func (b *bot) handleSaldo(r *cmdRequest) error {
+	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
+	coins, err := b.wallet.Wallet(walletID(info))
 	if err != nil {
 		return err
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo koin kamu: %d", coins))
 }
 
-func (b *bot) handleDaily(ctx context.Context, evt *events.Message, chat types.JID, info types.MessageInfo) error {
-	ok, coins, err := b.db.DailyClaim(walletID(info), commands.DateWIB(time.Now()), dailyReward)
+func (b *bot) handleDaily(r *cmdRequest) error {
+	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
+	ok, coins, err := b.wallet.DailyClaim(walletID(info), commands.DateWIB(time.Now()), dailyReward)
 	if err != nil {
 		return err
 	}
@@ -37,7 +39,7 @@ func (b *bot) handleDaily(ctx context.Context, evt *events.Message, chat types.J
 	b.recordMission(walletID(info), "daily")
 	note := b.autoCollectNotice(walletID(info), dailyReward)
 	if note != "" {
-		coins, _ = b.db.Wallet(walletID(info))
+		coins, _ = b.wallet.Wallet(walletID(info))
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf("Daily +%d koin!%s\nSaldo sekarang: %d koin", dailyReward, note, coins))
 }
@@ -62,7 +64,8 @@ func (b *bot) resolveTargetWallet(ctx context.Context, chat types.JID, isGroup b
 	return walletIDFromJID(raw)
 }
 
-func (b *bot) handleTransfer(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo) error {
+func (b *bot) handleTransfer(r *cmdRequest) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
 	if blocked, err := b.checkOverdueBlock(ctx, evt, chat, info); blocked {
 		return err
 	}
@@ -95,10 +98,10 @@ func (b *bot) handleTransfer(ctx context.Context, evt *events.Message, chat type
 	if from == to {
 		return b.replyText(ctx, chat, evt, "Tidak bisa transfer ke diri sendiri.")
 	}
-	if err := b.db.TransferCoins(from, to, amount); err != nil {
+	if err := b.wallet.TransferCoins(from, to, amount); err != nil {
 		switch {
 		case errors.Is(err, db.ErrInsufficient):
-			coins, _ := b.db.Wallet(from)
+			coins, _ := b.wallet.Wallet(from)
 			return b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo kamu tidak cukup. Saldo sekarang: %d koin", coins))
 		case errors.Is(err, db.ErrInvalidAmount):
 			return b.replyText(ctx, chat, evt, "Jumlah harus angka positif.")
@@ -106,12 +109,13 @@ func (b *bot) handleTransfer(ctx context.Context, evt *events.Message, chat type
 			return err
 		}
 	}
-	coins, _ := b.db.Wallet(from)
+	coins, _ := b.wallet.Wallet(from)
 	return b.replyText(ctx, chat, evt, fmt.Sprintf("Berhasil transfer %d koin.\nSaldo kamu sekarang: %d koin", amount, coins))
 }
 
-func (b *bot) handlePeringkat(ctx context.Context, evt *events.Message, chat types.JID) error {
-	top, err := b.db.TopWallets(10)
+func (b *bot) handlePeringkat(r *cmdRequest) error {
+	ctx, evt, chat := r.ctx, r.evt, r.chat
+	top, err := b.wallet.TopWallets(10)
 	if err != nil {
 		return err
 	}
@@ -131,11 +135,11 @@ func (b *bot) addGameCoins(info types.MessageInfo, amount int64) (int64, bool) {
 		return 0, false
 	}
 	id := walletID(info)
-	if err := b.db.AddCoins(id, amount); err != nil {
+	if err := b.wallet.AddCoins(id, amount); err != nil {
 		fmt.Println("[error] tambah koin game:", err)
 		return 0, false
 	}
-	coins, err := b.db.Wallet(id)
+	coins, err := b.wallet.Wallet(id)
 	if err != nil {
 		return amount, true
 	}
@@ -157,7 +161,7 @@ func (b *bot) finishGame(ctx context.Context, chat types.JID, evt *events.Messag
 		if coins, ok := b.addGameCoins(info, reward); ok {
 			note := b.autoCollectNotice(walletID(info), reward)
 			if note != "" {
-				coins, _ = b.db.Wallet(walletID(info))
+				coins, _ = b.wallet.Wallet(walletID(info))
 			}
 			reply += fmt.Sprintf("\n🪙 +%d koin%s (saldo: %d)", reward, note, coins)
 		}

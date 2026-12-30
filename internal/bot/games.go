@@ -41,7 +41,7 @@ func (b *bot) debitGameBet(ctx context.Context, evt *events.Message, chat types.
 		return 0, diff, false, b.replyText(ctx, chat, evt, fmt.Sprintf("Taruhan maksimal %d koin.", commands.MaxGameBet))
 	}
 	if stake > 0 {
-		if err := b.db.DebitCoins(walletID(info), stake); err != nil {
+		if err := b.wallet.DebitCoins(walletID(info), stake); err != nil {
 			switch {
 			case errors.Is(err, db.ErrInsufficient):
 				return 0, diff, false, b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo koin tidak cukup untuk taruhan %d.", stake))
@@ -64,7 +64,8 @@ func (b *bot) gameKey(ctx context.Context, evt *events.Message, chat types.JID, 
 	return historyKey(info), true, nil
 }
 
-func (b *bot) handleSuit(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
+func (b *bot) handleSuit(r *cmdRequest) error {
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
 	}
@@ -82,46 +83,79 @@ func (b *bot) handleSuit(ctx context.Context, evt *events.Message, chat types.JI
 	return b.replyText(ctx, chat, evt, reply)
 }
 
-func (b *bot) handleTebak(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
-	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
-	if !ok {
-		return err
-	}
-	args = strings.TrimSpace(args)
-	if args != "" && b.games.Active(key) {
-		reward := b.games.Reward(key)
-		reply, done, won := b.games.AnswerTebak(key, args)
-		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
-	}
-	if b.games.Active(key) {
-		return b.replyText(ctx, chat, evt, "Masih ada game tebak kata berjalan. Kirim jawabanmu atau selesaikan dulu.")
-	}
-	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, args, info)
-	if err != nil {
-		return err
-	}
-	if !proceed {
-		return nil
-	}
-	return b.replyText(ctx, chat, evt, b.games.StartTebakDiff(key, diff, stake))
+type gameStartSpec struct {
+	// activeMsg dikirim saat pemain punya game berjalan tapi argumen kosong.
+	activeMsg string
+	// parse mengubah argumen teks jadi jawaban; ok=false berarti argumen tidak valid.
+	parse func(args string) (string, bool)
 }
 
-func (b *bot) handleKuismath(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
+var gameStartSpecs = map[string]gameStartSpec{
+	"tebak":          {activeMsg: "Masih ada game tebak kata berjalan. Kirim jawabanmu atau selesaikan dulu."},
+	"kuismath":       {activeMsg: "Masih ada soal berjalan. Kirim jawabanmu (angka) atau selesaikan dulu.", parse: parseIntegerArg},
+	"tebakangka":     {activeMsg: "Masih ada game tebak angka berjalan. Kirim tebakanmu.", parse: parseIntegerArg},
+	"katla":          {activeMsg: "Masih ada game katla berjalan. Kirim tebakan 5 huruf."},
+	"hangman":        {activeMsg: "Masih ada game hangman berjalan. Kirim satu huruf atau tebak kata."},
+	"family100":      {activeMsg: "Masih ada game family100 berjalan. Kirim jawabanmu."},
+	"kuis":           {activeMsg: "Masih ada kuis berjalan. Jawab dengan huruf A-D."},
+	"caklontong":     {activeMsg: "Masih ada game caklontong berjalan. Kirim jawabanmu."},
+	"tebakemoji":     {activeMsg: "Masih ada game tebak emoji berjalan. Kirim jawabanmu."},
+	"tebakbendera":   {activeMsg: "Masih ada game tebak bendera berjalan. Kirim nama negaranya."},
+	"tictactoe":      {activeMsg: "Masih ada game tic-tac-toe berjalan. Kirim posisi 1-9.", parse: parseIntegerArg},
+	"tebakgambar":    {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
+	"tebakkabupaten": {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
+	"tebakkata":      {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
+	"tebakkalimat":   {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
+	"tebaklagu":      {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
+	"tebaktebakan":   {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
+	"tekateki":       {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
+	"asahotak":       {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
+	"siapakahaku":    {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
+	"susunkata":      {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
+	"tebakkimia":     {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
+}
+
+func parseIntegerArg(args string) (string, bool) {
+	if _, err := strconv.Atoi(args); err != nil {
+		return "", false
+	}
+	return args, true
+}
+
+// handleGame menjalankan satu permintaan perintah untuk game teks/bergambar:
+// kalau ada game berjalan, argumen dianggap jawaban; kalau tidak, game dimulai.
+func (b *bot) handleGame(r *cmdRequest, gameKey string) error {
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
 	if !ok {
 		return err
+	}
+	spec, registered := gameStartSpecs[gameKey]
+	if !registered {
+		return b.replyText(ctx, chat, evt, "Game tidak dikenal.")
 	}
 	args = strings.TrimSpace(args)
 	if b.games.Active(key) {
 		if args == "" {
-			return b.replyText(ctx, chat, evt, "Masih ada soal berjalan. Kirim jawabanmu (angka) atau selesaikan dulu.")
+			return b.replyText(ctx, chat, evt, spec.activeMsg)
 		}
-		n, perr := strconv.Atoi(args)
-		if perr != nil {
-			return b.replyText(ctx, chat, evt, "Jawaban harus berupa angka.")
+		if spec.parse != nil {
+			parsed, valid := spec.parse(args)
+			if !valid {
+				switch gameKey {
+				case "kuismath":
+					return b.replyText(ctx, chat, evt, "Jawaban harus berupa angka.")
+				case "tebakangka":
+					return b.replyText(ctx, chat, evt, "Tebakan harus berupa angka.")
+				case "tictactoe":
+					return b.replyText(ctx, chat, evt, "Posisi harus angka 1-9.")
+				}
+				return b.replyText(ctx, chat, evt, "Jawaban tidak valid.")
+			}
+			args = parsed
 		}
 		reward := b.games.Reward(key)
-		reply, done, won := b.games.AnswerKuismath(key, n)
+		reply, done, won := b.games.AnswerCommand(key, args)
 		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
 	}
 	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, args, info)
@@ -131,231 +165,18 @@ func (b *bot) handleKuismath(ctx context.Context, evt *events.Message, chat type
 	if !proceed {
 		return nil
 	}
-	return b.replyText(ctx, chat, evt, b.games.StartKuismathDiff(key, diff, stake))
-}
-
-func (b *bot) handleTebakAngka(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
-	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
-	if !ok {
-		return err
+	prompt := b.games.Start(key, gameKey, diff, stake)
+	if prompt.ImageURL == "" {
+		return b.replyText(ctx, chat, evt, prompt.Text)
 	}
-	args = strings.TrimSpace(args)
-	if b.games.Active(key) {
-		if args == "" {
-			return b.replyText(ctx, chat, evt, "Masih ada game tebak angka berjalan. Kirim tebakanmu.")
-		}
-		n, perr := strconv.Atoi(args)
-		if perr != nil {
-			return b.replyText(ctx, chat, evt, "Tebakan harus berupa angka.")
-		}
-		reward := b.games.Reward(key)
-		reply, done, won := b.games.GuessTebakAngka(key, n)
-		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
+	ictx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	data, mime, derr := downloadGameImage(ictx, prompt.ImageURL)
+	if derr != nil {
+		fmt.Println("[error] unduh gambar soal:", derr)
+		return b.replyText(ctx, chat, evt, prompt.Caption+"\n"+prompt.ImageURL)
 	}
-	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, args, info)
-	if err != nil {
-		return err
-	}
-	if !proceed {
-		return nil
-	}
-	return b.replyText(ctx, chat, evt, b.games.StartTebakAngkaDiff(key, diff, stake))
-}
-
-func (b *bot) handleKatla(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
-	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
-	if !ok {
-		return err
-	}
-	args = strings.TrimSpace(args)
-	if b.games.Active(key) {
-		if args == "" {
-			return b.replyText(ctx, chat, evt, "Masih ada game katla berjalan. Kirim tebakan 5 huruf.")
-		}
-		reward := b.games.Reward(key)
-		reply, done, won := b.games.GuessKatla(key, args)
-		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
-	}
-	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, args, info)
-	if err != nil {
-		return err
-	}
-	if !proceed {
-		return nil
-	}
-	return b.replyText(ctx, chat, evt, b.games.StartKatlaDiff(key, diff, stake))
-}
-
-func (b *bot) handleHangman(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
-	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
-	if !ok {
-		return err
-	}
-	args = strings.TrimSpace(args)
-	if b.games.Active(key) {
-		if args == "" {
-			return b.replyText(ctx, chat, evt, "Masih ada game hangman berjalan. Kirim satu huruf atau tebak kata.")
-		}
-		reward := b.games.Reward(key)
-		reply, done, won := b.games.GuessHangman(key, args)
-		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
-	}
-	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, args, info)
-	if err != nil {
-		return err
-	}
-	if !proceed {
-		return nil
-	}
-	return b.replyText(ctx, chat, evt, b.games.StartHangmanDiff(key, diff, stake))
-}
-
-func (b *bot) handleFamily100(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
-	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
-	if !ok {
-		return err
-	}
-	args = strings.TrimSpace(args)
-	if b.games.Active(key) {
-		if args == "" {
-			return b.replyText(ctx, chat, evt, "Masih ada game family100 berjalan. Kirim jawabanmu.")
-		}
-		reward := b.games.Reward(key)
-		reply, done, won := b.games.GuessFamily100(key, args)
-		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
-	}
-	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, args, info)
-	if err != nil {
-		return err
-	}
-	if !proceed {
-		return nil
-	}
-	return b.replyText(ctx, chat, evt, b.games.StartFamily100Diff(key, diff, stake))
-}
-
-func (b *bot) handleKuis(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
-	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
-	if !ok {
-		return err
-	}
-	args = strings.TrimSpace(args)
-	if b.games.Active(key) {
-		if args == "" {
-			return b.replyText(ctx, chat, evt, "Masih ada kuis berjalan. Jawab dengan huruf A-D.")
-		}
-		reward := b.games.Reward(key)
-		reply, done, won := b.games.AnswerKuis(key, args)
-		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
-	}
-	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, args, info)
-	if err != nil {
-		return err
-	}
-	if !proceed {
-		return nil
-	}
-	return b.replyText(ctx, chat, evt, b.games.StartKuisDiff(key, diff, stake))
-}
-
-func (b *bot) handleCaklontong(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
-	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
-	if !ok {
-		return err
-	}
-	args = strings.TrimSpace(args)
-	if b.games.Active(key) {
-		if args == "" {
-			return b.replyText(ctx, chat, evt, "Masih ada game caklontong berjalan. Kirim jawabanmu.")
-		}
-		reward := b.games.Reward(key)
-		reply, done, won := b.games.AnswerCaklontong(key, args)
-		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
-	}
-	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, args, info)
-	if err != nil {
-		return err
-	}
-	if !proceed {
-		return nil
-	}
-	return b.replyText(ctx, chat, evt, b.games.StartCaklontongDiff(key, diff, stake))
-}
-
-func (b *bot) handleTebakEmoji(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
-	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
-	if !ok {
-		return err
-	}
-	args = strings.TrimSpace(args)
-	if b.games.Active(key) {
-		if args == "" {
-			return b.replyText(ctx, chat, evt, "Masih ada game tebak emoji berjalan. Kirim jawabanmu.")
-		}
-		reward := b.games.Reward(key)
-		reply, done, won := b.games.AnswerTebakEmoji(key, args)
-		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
-	}
-	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, args, info)
-	if err != nil {
-		return err
-	}
-	if !proceed {
-		return nil
-	}
-	return b.replyText(ctx, chat, evt, b.games.StartTebakEmojiDiff(key, diff, stake))
-}
-
-func (b *bot) handleTebakBendera(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
-	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
-	if !ok {
-		return err
-	}
-	args = strings.TrimSpace(args)
-	if b.games.Active(key) {
-		if args == "" {
-			return b.replyText(ctx, chat, evt, "Masih ada game tebak bendera berjalan. Kirim nama negaranya.")
-		}
-		reward := b.games.Reward(key)
-		reply, done, won := b.games.AnswerTebakBendera(key, args)
-		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
-	}
-	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, args, info)
-	if err != nil {
-		return err
-	}
-	if !proceed {
-		return nil
-	}
-	return b.replyText(ctx, chat, evt, b.games.StartTebakBenderaDiff(key, diff, stake))
-}
-
-func (b *bot) handleTTT(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
-	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
-	if !ok {
-		return err
-	}
-	args = strings.TrimSpace(args)
-	if b.games.Active(key) {
-		if args == "" {
-			return b.replyText(ctx, chat, evt, "Masih ada game tic-tac-toe berjalan. Kirim posisi 1-9.")
-		}
-		n, perr := strconv.Atoi(args)
-		if perr != nil {
-			return b.replyText(ctx, chat, evt, "Posisi harus angka 1-9.")
-		}
-		reward := b.games.Reward(key)
-		reply, done, won := b.games.MoveTicTacToe(key, n)
-		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
-	}
-	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, args, info)
-	if err != nil {
-		return err
-	}
-	if !proceed {
-		return nil
-	}
-	return b.replyText(ctx, chat, evt, b.games.StartTicTacToeDiff(key, diff, stake))
+	return b.sendImage(ctx, chat, evt, data, mime, prompt.Caption, false)
 }
 
 func roleLabel(role string) string {
@@ -377,7 +198,7 @@ func (b *bot) rewardWerewolf(out commands.WWOutcome) {
 		return
 	}
 	for _, id := range out.Winners {
-		if err := b.db.AddCoins(id, commands.GameReward); err != nil {
+		if err := b.wallet.AddCoins(id, commands.GameReward); err != nil {
 			fmt.Println("[error] hadiah werewolf:", err)
 		}
 		b.recordGameStat(id, true)
@@ -396,7 +217,8 @@ func (b *bot) replyWerewolfOutcome(ctx context.Context, evt *events.Message, cha
 	return b.replyText(ctx, chat, evt, text)
 }
 
-func (b *bot) handleWerewolf(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
+func (b *bot) handleWerewolf(r *cmdRequest) error {
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	args = strings.TrimSpace(args)
 	fields := strings.Fields(args)
 	sub, rest := "", ""
@@ -494,31 +316,6 @@ func (b *bot) handleWerewolf(ctx context.Context, evt *events.Message, chat type
 	}
 }
 
-// handleBankGame menangani game bank soal teks generik (tebakkalimat, lagu, dst).
-func (b *bot) handleBankGame(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool, start func(string, commands.Difficulty, int64) string) error {
-	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
-	if !ok {
-		return err
-	}
-	args = strings.TrimSpace(args)
-	if b.games.Active(key) {
-		if args == "" {
-			return b.replyText(ctx, chat, evt, "Masih ada game berjalan. Kirim jawabanmu.")
-		}
-		reward := b.games.Reward(key)
-		reply, done, won := b.games.AnswerBankGame(key, args)
-		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
-	}
-	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, args, info)
-	if err != nil {
-		return err
-	}
-	if !proceed {
-		return nil
-	}
-	return b.replyText(ctx, chat, evt, start(key, diff, stake))
-}
-
 const maxGameImageBytes = 5 << 20
 
 func downloadGameImage(ctx context.Context, rawURL string) ([]byte, string, error) {
@@ -547,40 +344,4 @@ func downloadGameImage(ctx context.Context, rawURL string) ([]byte, string, erro
 		return nil, "", fmt.Errorf("bukan gambar")
 	}
 	return data, mime, nil
-}
-
-// handleBankImageGame menangani game bank soal bergambar (tebakgambar, kabupaten).
-func (b *bot) handleBankImageGame(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool, start func(string, commands.Difficulty, int64) (string, string, bool)) error {
-	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
-	if !ok {
-		return err
-	}
-	args = strings.TrimSpace(args)
-	if b.games.Active(key) {
-		if args == "" {
-			return b.replyText(ctx, chat, evt, "Masih ada game berjalan. Kirim jawabanmu.")
-		}
-		reward := b.games.Reward(key)
-		reply, done, won := b.games.AnswerBankGame(key, args)
-		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
-	}
-	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, args, info)
-	if err != nil {
-		return err
-	}
-	if !proceed {
-		return nil
-	}
-	imageURL, caption, started := start(key, diff, stake)
-	if !started {
-		return b.replyText(ctx, chat, evt, caption)
-	}
-	ictx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
-	data, mime, derr := downloadGameImage(ictx, imageURL)
-	if derr != nil {
-		fmt.Println("[error] unduh gambar soal:", derr)
-		return b.replyText(ctx, chat, evt, caption+"\n"+imageURL)
-	}
-	return b.sendImage(ctx, chat, evt, data, mime, caption, false)
 }

@@ -18,7 +18,7 @@ import (
 )
 
 func (b *bot) groupMembers(ctx context.Context, chat types.JID) ([]guard.Member, *types.GroupInfo, error) {
-	ginfo, err := b.client.GetGroupInfo(ctx, chat.ToNonAD())
+	ginfo, err := b.wa.GetGroupInfo(ctx, chat.ToNonAD())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -58,7 +58,8 @@ func (b *bot) cekAksiGrup(ctx context.Context, evt *events.Message, chat types.J
 	return members, ginfo, true, nil
 }
 
-func (b *bot) handleKick(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleKick(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !(evt.Info.IsGroup || chat.Server == types.GroupServer) {
 		return b.replyText(ctx, chat, evt, "Perintah ini hanya bisa dipakai di grup.")
 	}
@@ -85,7 +86,7 @@ func (b *bot) handleKick(ctx context.Context, evt *events.Message, chat types.JI
 	if err != nil {
 		return err
 	}
-	res, err := b.client.UpdateGroupParticipants(gctx, chat.ToNonAD(), []types.JID{targetJID}, whatsmeow.ParticipantChangeRemove)
+	res, err := b.wa.UpdateGroupParticipants(gctx, chat.ToNonAD(), []types.JID{targetJID}, whatsmeow.ParticipantChangeRemove)
 	if err != nil {
 		fmt.Println("[error] keluarkan member:", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengeluarkan member. Pastikan bot masih admin grup.")
@@ -96,7 +97,8 @@ func (b *bot) handleKick(ctx context.Context, evt *events.Message, chat types.JI
 	return b.replyText(ctx, chat, evt, "Member sudah dikeluarkan.")
 }
 
-func (b *bot) handleAdd(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleAdd(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !(evt.Info.IsGroup || chat.Server == types.GroupServer) {
 		return b.replyText(ctx, chat, evt, "Perintah ini hanya bisa dipakai di grup.")
 	}
@@ -117,7 +119,7 @@ func (b *bot) handleAdd(ctx context.Context, evt *events.Message, chat types.JID
 	if err != nil {
 		return err
 	}
-	res, err := b.client.UpdateGroupParticipants(gctx, chat.ToNonAD(), []types.JID{targetJID}, whatsmeow.ParticipantChangeAdd)
+	res, err := b.wa.UpdateGroupParticipants(gctx, chat.ToNonAD(), []types.JID{targetJID}, whatsmeow.ParticipantChangeAdd)
 	if err != nil {
 		fmt.Println("[error] tambah member:", err)
 		return b.replyText(ctx, chat, evt, "Gagal menambah member. Pastikan bot masih admin grup dan nomor valid.")
@@ -128,7 +130,8 @@ func (b *bot) handleAdd(ctx context.Context, evt *events.Message, chat types.JID
 	return b.replyText(ctx, chat, evt, "Member sudah ditambahkan ke grup.")
 }
 
-func (b *bot) handleRole(ctx context.Context, evt *events.Message, chat types.JID, args, cmd string) error {
+func (b *bot) handleRole(r *cmdRequest) error {
+	ctx, evt, chat, args, cmd := r.ctx, r.evt, r.chat, r.args, r.cmd
 	if !(evt.Info.IsGroup || chat.Server == types.GroupServer) {
 		return b.replyText(ctx, chat, evt, "Perintah ini hanya bisa dipakai di grup.")
 	}
@@ -176,7 +179,7 @@ func (b *bot) handleRole(ctx context.Context, evt *events.Message, chat types.JI
 	if err != nil {
 		return err
 	}
-	res, err := b.client.UpdateGroupParticipants(gctx, chat.ToNonAD(), []types.JID{targetJID}, action)
+	res, err := b.wa.UpdateGroupParticipants(gctx, chat.ToNonAD(), []types.JID{targetJID}, action)
 	if err != nil {
 		fmt.Println("[error] ubah peran member:", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengubah peran member. Pastikan bot masih admin grup.")
@@ -190,7 +193,8 @@ func (b *bot) handleRole(ctx context.Context, evt *events.Message, chat types.JI
 	return b.replyText(ctx, chat, evt, "Member sudah diturunkan dari admin.")
 }
 
-func (b *bot) handleTagAll(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleTagAll(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	gctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	members, _, ok, err := b.cekAksiGrup(gctx, evt, chat, "menandai semua member")
@@ -224,7 +228,7 @@ func (b *bot) handleTagAll(ctx context.Context, evt *events.Message, chat types.
 		ci = &waE2E.ContextInfo{}
 	}
 	ci.MentionedJID = mentions
-	_, err = b.client.SendMessage(gctx, chat, &waE2E.Message{
+	err = b.wa.SendMessage(gctx, chat, &waE2E.Message{
 		ExtendedTextMessage: &waE2E.ExtendedTextMessage{
 			Text:        proto.String(sb.String()),
 			ContextInfo: ci,
@@ -233,7 +237,8 @@ func (b *bot) handleTagAll(ctx context.Context, evt *events.Message, chat types.
 	return err
 }
 
-func (b *bot) handleSetName(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleSetName(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	name := strings.TrimSpace(args)
 	if name == "" {
 		return b.replyText(ctx, chat, evt, "Pakai: .setname <nama grup>")
@@ -246,14 +251,15 @@ func (b *bot) handleSetName(ctx context.Context, evt *events.Message, chat types
 	if _, _, ok, err := b.cekAksiGrup(gctx, evt, chat, "mengganti nama grup"); !ok {
 		return err
 	}
-	if err := b.client.SetGroupName(gctx, chat.ToNonAD(), name); err != nil {
+	if err := b.wa.SetGroupName(gctx, chat.ToNonAD(), name); err != nil {
 		fmt.Println("[error] ganti nama grup:", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengganti nama grup. Pastikan bot masih admin grup.")
 	}
 	return b.replyText(ctx, chat, evt, "Nama grup sudah diganti.")
 }
 
-func (b *bot) handleSetDesc(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleSetDesc(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	desc := strings.TrimSpace(args)
 	if desc == "" {
 		return b.replyText(ctx, chat, evt, "Pakai: .setdesc <deskripsi grup>")
@@ -266,14 +272,15 @@ func (b *bot) handleSetDesc(ctx context.Context, evt *events.Message, chat types
 	if _, _, ok, err := b.cekAksiGrup(gctx, evt, chat, "mengganti deskripsi grup"); !ok {
 		return err
 	}
-	if err := b.client.SetGroupTopic(gctx, chat.ToNonAD(), "", "", desc); err != nil {
+	if err := b.wa.SetGroupTopic(gctx, chat.ToNonAD(), "", "", desc); err != nil {
 		fmt.Println("[error] ganti deskripsi grup:", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengganti deskripsi grup. Pastikan bot masih admin grup.")
 	}
 	return b.replyText(ctx, chat, evt, "Deskripsi grup sudah diganti.")
 }
 
-func (b *bot) handleSetPPGroup(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleSetPPGroup(r *cmdRequest) error {
+	ctx, evt, chat := r.ctx, r.evt, r.chat
 	if !(evt.Info.IsGroup || chat.Server == types.GroupServer) {
 		return b.replyText(ctx, chat, evt, "Perintah ini hanya bisa dipakai di grup.")
 	}
@@ -286,7 +293,7 @@ func (b *bot) handleSetPPGroup(ctx context.Context, evt *events.Message, chat ty
 	if _, _, ok, err := b.cekAksiGrup(gctx, evt, chat, "mengganti foto grup"); !ok {
 		return err
 	}
-	buf, err := b.client.Download(gctx, src.media)
+	buf, err := b.wa.Download(gctx, src.media)
 	if err != nil {
 		return err
 	}
@@ -294,14 +301,15 @@ func (b *bot) handleSetPPGroup(ctx context.Context, evt *events.Message, chat ty
 	if err != nil {
 		return b.replyText(ctx, chat, evt, "Gambar tidak bisa dipakai sebagai foto grup.")
 	}
-	if _, err := b.client.SetGroupPhoto(gctx, chat.ToNonAD(), jpeg); err != nil {
+	if _, err := b.wa.SetGroupPhoto(gctx, chat.ToNonAD(), jpeg); err != nil {
 		fmt.Println("[error] ganti foto grup:", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengganti foto grup. Pastikan bot masih admin grup.")
 	}
 	return b.replyText(ctx, chat, evt, "Foto grup sudah diganti.")
 }
 
-func (b *bot) handleEditInfo(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleEditInfo(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	opt := strings.ToLower(strings.TrimSpace(args))
 	if opt != "open" && opt != "close" {
 		return b.replyText(ctx, chat, evt, "Pakai: .editinfo open / .editinfo close")
@@ -312,7 +320,7 @@ func (b *bot) handleEditInfo(ctx context.Context, evt *events.Message, chat type
 		return err
 	}
 	locked := opt == "close"
-	if err := b.client.SetGroupLocked(gctx, chat.ToNonAD(), locked); err != nil {
+	if err := b.wa.SetGroupLocked(gctx, chat.ToNonAD(), locked); err != nil {
 		fmt.Println("[error] atur edit info grup:", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengatur info grup. Pastikan bot masih admin grup.")
 	}
@@ -322,7 +330,8 @@ func (b *bot) handleEditInfo(ctx context.Context, evt *events.Message, chat type
 	return b.replyText(ctx, chat, evt, "Info grup sekarang bisa diedit semua member.")
 }
 
-func (b *bot) handleGroupOpenClose(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleGroupOpenClose(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	opt := strings.ToLower(strings.TrimSpace(args))
 	if opt != "open" && opt != "close" {
 		return b.replyText(ctx, chat, evt, "Pakai: .group open / .group close")
@@ -333,7 +342,7 @@ func (b *bot) handleGroupOpenClose(ctx context.Context, evt *events.Message, cha
 		return err
 	}
 	closeGroup := opt == "close"
-	if err := b.client.SetGroupAnnounce(gctx, chat.ToNonAD(), closeGroup); err != nil {
+	if err := b.wa.SetGroupAnnounce(gctx, chat.ToNonAD(), closeGroup); err != nil {
 		fmt.Println("[error] atur buka/tutup grup:", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengatur grup. Pastikan bot masih admin grup.")
 	}
@@ -350,14 +359,15 @@ func inviteLink(link string) string {
 	return "https://chat.whatsapp.com/" + link
 }
 
-func (b *bot) handleLinkGroup(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleLinkGroup(r *cmdRequest) error {
+	ctx, evt, chat := r.ctx, r.evt, r.chat
 	gctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	_, ginfo, ok, err := b.cekAksiGrup(gctx, evt, chat, "melihat link grup")
 	if !ok {
 		return err
 	}
-	link, err := b.client.GetGroupInviteLink(gctx, chat.ToNonAD(), false)
+	link, err := b.wa.GetGroupInviteLink(gctx, chat.ToNonAD(), false)
 	if err != nil {
 		fmt.Println("[error] ambil link grup:", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengambil link grup. Pastikan bot masih admin grup.")
@@ -365,13 +375,14 @@ func (b *bot) handleLinkGroup(ctx context.Context, evt *events.Message, chat typ
 	return b.replyText(ctx, chat, evt, fmt.Sprintf("Link grup %s:\n%s", ginfo.Name, inviteLink(link)))
 }
 
-func (b *bot) handleRevoke(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleRevoke(r *cmdRequest) error {
+	ctx, evt, chat := r.ctx, r.evt, r.chat
 	gctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if _, _, ok, err := b.cekAksiGrup(gctx, evt, chat, "mereset link grup"); !ok {
 		return err
 	}
-	link, err := b.client.GetGroupInviteLink(gctx, chat.ToNonAD(), true)
+	link, err := b.wa.GetGroupInviteLink(gctx, chat.ToNonAD(), true)
 	if err != nil {
 		fmt.Println("[error] reset link grup:", err)
 		return b.replyText(ctx, chat, evt, "Gagal mereset link grup. Pastikan bot masih admin grup.")
@@ -379,7 +390,8 @@ func (b *bot) handleRevoke(ctx context.Context, evt *events.Message, chat types.
 	return b.replyText(ctx, chat, evt, "Link lama sudah tidak berlaku. Link baru:\n"+inviteLink(link))
 }
 
-func (b *bot) handleOpenCloseTime(ctx context.Context, evt *events.Message, chat types.JID, args, cmd string) error {
+func (b *bot) handleOpenCloseTime(r *cmdRequest) error {
+	ctx, evt, chat, args, cmd := r.ctx, r.evt, r.chat, r.args, r.cmd
 	closing := cmd == "closetime" || cmd == "ctime"
 	if !(evt.Info.IsGroup || chat.Server == types.GroupServer) {
 		return b.replyText(ctx, chat, evt, "Perintah ini hanya bisa dipakai di grup.")
@@ -404,7 +416,7 @@ func (b *bot) handleOpenCloseTime(ctx context.Context, evt *events.Message, chat
 	time.AfterFunc(d, func() {
 		tctx, tcancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer tcancel()
-		if err := b.client.SetGroupAnnounce(tctx, jid, closing); err != nil {
+		if err := b.wa.SetGroupAnnounce(tctx, jid, closing); err != nil {
 			fmt.Println("[error] jadwal buka/tutup grup:", err)
 			return
 		}
@@ -419,7 +431,8 @@ func (b *bot) handleOpenCloseTime(ctx context.Context, evt *events.Message, chat
 	return nil
 }
 
-func (b *bot) handleGroupSettings(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleGroupSettings(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	gctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if _, _, ok, err := b.cekAdminGrup(gctx, evt, chat); !ok {
@@ -427,7 +440,7 @@ func (b *bot) handleGroupSettings(ctx context.Context, evt *events.Message, chat
 	}
 	fields := strings.Fields(strings.ToLower(args))
 	statusLine := func(cat string) string {
-		on, err := b.db.IsGroupCategoryEnabled(chat.ToNonAD().String(), cat)
+		on, err := b.settings.IsGroupCategoryEnabled(chat.ToNonAD().String(), cat)
 		if err != nil {
 			return fmt.Sprintf("- %s: ?", cat)
 		}
@@ -452,7 +465,7 @@ func (b *bot) handleGroupSettings(ctx context.Context, evt *events.Message, chat
 		return b.replyText(ctx, chat, evt, statusLine(cat))
 	}
 	enabled := opt == "on"
-	if err := b.db.SetGroupSetting(chat.ToNonAD().String(), cat, enabled); err != nil {
+	if err := b.settings.SetGroupSetting(chat.ToNonAD().String(), cat, enabled); err != nil {
 		return err
 	}
 	if enabled {
@@ -461,7 +474,8 @@ func (b *bot) handleGroupSettings(ctx context.Context, evt *events.Message, chat
 	return b.replyText(ctx, chat, evt, fmt.Sprintf("Kategori %s di grup ini sekarang OFF", cat))
 }
 
-func (b *bot) handleListOnline(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleListOnline(r *cmdRequest) error {
+	ctx, evt, chat := r.ctx, r.evt, r.chat
 	if !(evt.Info.IsGroup || chat.Server == types.GroupServer) {
 		return b.replyText(ctx, chat, evt, "Perintah ini hanya bisa dipakai di grup.")
 	}
@@ -472,7 +486,7 @@ func (b *bot) handleListOnline(ctx context.Context, evt *events.Message, chat ty
 		fmt.Println("[error] ambil info grup:", err)
 		return b.replyText(ctx, chat, evt, "Gagal membaca info grup. Coba lagi sebentar lagi ya.")
 	}
-	_ = b.client.SendPresence(gctx, types.PresenceAvailable)
+	_ = b.wa.SendPresence(gctx, types.PresenceAvailable)
 	for _, m := range members {
 		jid := m.JID
 		if jid == "" {
@@ -482,7 +496,7 @@ func (b *bot) handleListOnline(ctx context.Context, evt *events.Message, chat ty
 		if err != nil {
 			continue
 		}
-		_ = b.client.SubscribePresence(gctx, j.ToNonAD())
+		_ = b.wa.SubscribePresence(gctx, j.ToNonAD())
 	}
 
 	collectOnline := func() ([]string, []string) {
@@ -524,7 +538,7 @@ func (b *bot) handleListOnline(ctx context.Context, evt *events.Message, chat ty
 		ci = &waE2E.ContextInfo{}
 	}
 	ci.MentionedJID = mentions
-	_, err = b.client.SendMessage(gctx, chat, &waE2E.Message{
+	err = b.wa.SendMessage(gctx, chat, &waE2E.Message{
 		ExtendedTextMessage: &waE2E.ExtendedTextMessage{
 			Text:        proto.String("⏰ List Online:\n\n" + strings.Join(online, "\n")),
 			ContextInfo: ci,

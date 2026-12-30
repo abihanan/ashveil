@@ -148,7 +148,7 @@ func (b *bot) sendImage(ctx context.Context, chat types.JID, evt *events.Message
 	}
 	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
-	resp, err := b.client.Upload(ctx, data, whatsmeow.MediaImage)
+	resp, err := b.wa.Upload(ctx, data, whatsmeow.MediaImage)
 	if err != nil {
 		return err
 	}
@@ -172,7 +172,7 @@ func (b *bot) sendImage(ctx context.Context, chat types.JID, evt *events.Message
 		img.ViewOnce = proto.Bool(true)
 		msg = wrapViewOnce(msg)
 	}
-	_, err = b.client.SendMessage(ctx, chat, msg)
+	err = b.wa.SendMessage(ctx, chat, msg)
 	return err
 }
 
@@ -182,7 +182,7 @@ func (b *bot) sendVideo(ctx context.Context, chat types.JID, evt *events.Message
 	}
 	ctx, cancel := context.WithTimeout(ctx, 180*time.Second)
 	defer cancel()
-	resp, err := b.client.Upload(ctx, data, whatsmeow.MediaVideo)
+	resp, err := b.wa.Upload(ctx, data, whatsmeow.MediaVideo)
 	if err != nil {
 		return err
 	}
@@ -205,7 +205,7 @@ func (b *bot) sendVideo(ctx context.Context, chat types.JID, evt *events.Message
 		vid.ViewOnce = proto.Bool(true)
 		msg = wrapViewOnce(msg)
 	}
-	_, err = b.client.SendMessage(ctx, chat, msg)
+	err = b.wa.SendMessage(ctx, chat, msg)
 	return err
 }
 
@@ -219,7 +219,7 @@ func (b *bot) sendAudioPTT(ctx context.Context, chat types.JID, evt *events.Mess
 	}
 	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
-	resp, err := b.client.Upload(ctx, data, whatsmeow.MediaAudio)
+	resp, err := b.wa.Upload(ctx, data, whatsmeow.MediaAudio)
 	if err != nil {
 		return err
 	}
@@ -234,7 +234,7 @@ func (b *bot) sendAudioPTT(ctx context.Context, chat types.JID, evt *events.Mess
 		PTT:           proto.Bool(ptt),
 		ContextInfo:   quoteContext(evt),
 	}
-	_, err = b.client.SendMessage(ctx, chat, &waE2E.Message{AudioMessage: aud})
+	err = b.wa.SendMessage(ctx, chat, &waE2E.Message{AudioMessage: aud})
 	return err
 }
 
@@ -244,7 +244,7 @@ func (b *bot) sendDocument(ctx context.Context, chat types.JID, evt *events.Mess
 	}
 	ctx, cancel := context.WithTimeout(ctx, 180*time.Second)
 	defer cancel()
-	resp, err := b.client.Upload(ctx, data, whatsmeow.MediaDocument)
+	resp, err := b.wa.Upload(ctx, data, whatsmeow.MediaDocument)
 	if err != nil {
 		return fmt.Errorf("upload dokumen: %w", err)
 	}
@@ -261,14 +261,15 @@ func (b *bot) sendDocument(ctx context.Context, chat types.JID, evt *events.Mess
 		Caption:       proto.String(caption),
 		ContextInfo:   quoteContext(evt),
 	}
-	_, err = b.client.SendMessage(ctx, chat, &waE2E.Message{DocumentMessage: doc})
+	err = b.wa.SendMessage(ctx, chat, &waE2E.Message{DocumentMessage: doc})
 	if err != nil {
 		return fmt.Errorf("kirim dokumen: %w", err)
 	}
 	return nil
 }
 
-func (b *bot) handleAddMedia(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleAddMedia(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
@@ -276,7 +277,7 @@ func (b *bot) handleAddMedia(ctx context.Context, evt *events.Message, chat type
 	if !ok {
 		return b.replyText(ctx, chat, evt, "Pakai: .addmedia <nama> (huruf kecil, angka, - atau _, maks. 32 karakter).")
 	}
-	if _, exists, err := b.db.GetMedia(name); err != nil {
+	if _, exists, err := b.mediaStore.GetMedia(name); err != nil {
 		return err
 	} else if exists {
 		return b.replyText(ctx, chat, evt, "Nama media sudah ada. Hapus dulu dengan .delmedia "+name)
@@ -287,7 +288,7 @@ func (b *bot) handleAddMedia(ctx context.Context, evt *events.Message, chat type
 	}
 	dctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
-	buf, err := b.client.Download(dctx, src.media)
+	buf, err := b.wa.Download(dctx, src.media)
 	if err != nil {
 		return err
 	}
@@ -302,13 +303,14 @@ func (b *bot) handleAddMedia(ctx context.Context, evt *events.Message, chat type
 	if err := os.WriteFile(path, buf, 0o644); err != nil {
 		return err
 	}
-	if err := b.db.AddMedia(name, src.kind, path); err != nil {
+	if err := b.mediaStore.AddMedia(name, src.kind, path); err != nil {
 		return err
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf("Media %s disimpan. Ketik nama medianya untuk mengirim ulang.", name))
 }
 
-func (b *bot) handleDelMedia(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleDelMedia(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
@@ -316,7 +318,7 @@ func (b *bot) handleDelMedia(ctx context.Context, evt *events.Message, chat type
 	if !ok {
 		return b.replyText(ctx, chat, evt, "Pakai: .delmedia <nama>")
 	}
-	m, found, err := b.db.GetMedia(name)
+	m, found, err := b.mediaStore.GetMedia(name)
 	if err != nil {
 		return err
 	}
@@ -328,17 +330,18 @@ func (b *bot) handleDelMedia(ctx context.Context, evt *events.Message, chat type
 			fmt.Println("[error] hapus file media:", err)
 		}
 	}
-	if err := b.db.DeleteMedia(name); err != nil {
+	if err := b.mediaStore.DeleteMedia(name); err != nil {
 		return err
 	}
 	return b.replyText(ctx, chat, evt, "Media "+name+" sudah dihapus.")
 }
 
-func (b *bot) handleListMedia(ctx context.Context, evt *events.Message, chat types.JID) error {
+func (b *bot) handleListMedia(r *cmdRequest) error {
+	ctx, evt, chat := r.ctx, r.evt, r.chat
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
-	list, err := b.db.ListMedia()
+	list, err := b.mediaStore.ListMedia()
 	if err != nil {
 		return err
 	}
@@ -359,7 +362,7 @@ func (b *bot) trySendMediaName(ctx context.Context, evt *events.Message, chat ty
 	if !ok {
 		return false, nil
 	}
-	m, found, err := b.db.GetMedia(name)
+	m, found, err := b.mediaStore.GetMedia(name)
 	if err != nil || !found {
 		return false, err
 	}

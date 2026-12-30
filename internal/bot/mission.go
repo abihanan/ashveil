@@ -1,32 +1,30 @@
 package bot
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
 
-	"go.mau.fi/whatsmeow/types"
-	"go.mau.fi/whatsmeow/types/events"
-
 	"ashveil/internal/commands"
+	"ashveil/internal/db"
 )
 
 func (b *bot) recordMission(userID, mission string) {
-	if err := b.db.IncrementMission(userID, commands.DateWIB(time.Now()), mission); err != nil {
+	if err := b.missions.IncrementMission(userID, commands.DateWIB(time.Now()), mission); err != nil {
 		fmt.Println("[error] catat misi:", err)
 	}
 }
 
-func (b *bot) handleMisi(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo) error {
+func (b *bot) handleMisi(r *cmdRequest) error {
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	sub := strings.ToLower(strings.TrimSpace(args))
 	if sub == "klaim" || sub == "claim" {
-		return b.handleClaimMisi(ctx, evt, chat, info)
+		return b.handleClaimMisi(&cmdRequest{ctx: ctx, evt: evt, chat: chat, info: info, isGroup: isGroup})
 	}
 
 	id := walletID(info)
 	date := commands.DateWIB(time.Now())
-	progress, err := b.db.GetMissions(id, date)
+	progress, err := b.missions.GetMissions(id, date)
 	if err != nil {
 		return err
 	}
@@ -58,10 +56,15 @@ func (b *bot) handleMisi(ctx context.Context, evt *events.Message, chat types.JI
 	return b.replyText(ctx, chat, evt, strings.TrimSpace(sb.String()))
 }
 
-func (b *bot) handleClaimMisi(ctx context.Context, evt *events.Message, chat types.JID, info types.MessageInfo) error {
+func (b *bot) handleClaimMisi(r *cmdRequest) error {
+	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
 	id := walletID(info)
 	date := commands.DateWIB(time.Now())
-	claimed, totalReward, newBal, err := b.db.ClaimMissions(id, date, commands.DailyMissionRewards())
+	specs := map[string]db.MissionReward{}
+	for k, v := range commands.DailyMissionRewards() {
+		specs[k] = db.MissionReward{Target: v.Target, Reward: v.Reward}
+	}
+	claimed, totalReward, newBal, err := b.missions.ClaimMissions(id, date, specs)
 	if err != nil {
 		return err
 	}
@@ -74,7 +77,7 @@ func (b *bot) handleClaimMisi(ctx context.Context, evt *events.Message, chat typ
 	}
 	note := b.autoCollectNotice(id, totalReward)
 	if note != "" {
-		newBal, _ = b.db.Wallet(id)
+		newBal, _ = b.wallet.Wallet(id)
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf(
 		"🎉 Hadiah misi harian diklaim (+%d koin):\n%s%s\n🪙 Saldo sekarang: %d koin",

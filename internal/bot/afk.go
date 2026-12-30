@@ -42,7 +42,7 @@ func afkJIDKeys(raw string) []string {
 
 func (b *bot) findAFK(keys []string) (reason string, since int64, ok bool) {
 	for _, k := range keys {
-		a, found, err := b.db.GetAFK(k)
+		a, found, err := b.afk.GetAFK(k)
 		if err != nil {
 			fmt.Println("[error] baca AFK:", err)
 			continue
@@ -54,7 +54,8 @@ func (b *bot) findAFK(keys []string) (reason string, since int64, ok bool) {
 	return "", 0, false
 }
 
-func (b *bot) handleAFK(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleAFK(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	keys := afkKeysForInfo(evt.Info)
 	if _, _, ok := b.findAFK(keys); ok {
 		return b.replyText(ctx, chat, evt, "Kamu sudah AFK sebelumnya.")
@@ -65,7 +66,7 @@ func (b *bot) handleAFK(ctx context.Context, evt *events.Message, chat types.JID
 	}
 	now := time.Now().UnixMilli()
 	for _, k := range keys {
-		if err := b.db.SetAFK(k, now, reason); err != nil {
+		if err := b.afk.SetAFK(k, now, reason); err != nil {
 			return err
 		}
 	}
@@ -80,7 +81,7 @@ func (b *bot) clearAFKIfSet(ctx context.Context, evt *events.Message, chat types
 		return
 	}
 	for _, k := range keys {
-		if err := b.db.ClearAFK(k); err != nil {
+		if err := b.afk.ClearAFK(k); err != nil {
 			fmt.Println("[error] hapus AFK:", err)
 		}
 	}

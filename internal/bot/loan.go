@@ -21,7 +21,7 @@ import (
 func (b *bot) checkOverdueBlock(ctx context.Context, evt *events.Message, chat types.JID, info types.MessageInfo) (bool, error) {
 	id := walletID(info)
 	nowMs := time.Now().UnixMilli()
-	loan, ok, added, err := b.db.ApplyLoanPenalty(id, nowMs)
+	loan, ok, added, err := b.loans.ApplyLoanPenalty(id, nowMs)
 	if err != nil || !ok || nowMs <= loan.DueAt {
 		return false, nil
 	}
@@ -40,7 +40,7 @@ func (b *bot) autoCollectNotice(userID string, earned int64) string {
 	if earned <= 0 {
 		return ""
 	}
-	col, rem, err := b.db.CollectOverdueLoan(userID, earned, time.Now().UnixMilli())
+	col, rem, err := b.loans.CollectOverdueLoan(userID, earned, time.Now().UnixMilli())
 	if err != nil || col <= 0 {
 		return ""
 	}
@@ -51,23 +51,23 @@ func (b *bot) autoCollectNotice(userID string, earned int64) string {
 }
 
 func (b *bot) flushOverdueLoans() {
-	if !b.client.IsConnected() {
+	if !b.wa.IsConnected() {
 		return
 	}
 	nowMs := time.Now().UnixMilli()
-	due, err := b.db.DueLoans(nowMs)
+	due, err := b.loans.DueLoans(nowMs)
 	if err != nil {
 		fmt.Println("[error] ambil pinjaman jatuh tempo:", err)
 		return
 	}
 	for _, l := range due {
-		updated, ok, _, err := b.db.ApplyLoanPenalty(l.UserID, nowMs)
+		updated, ok, _, err := b.loans.ApplyLoanPenalty(l.UserID, nowMs)
 		if err != nil || !ok {
 			continue
 		}
 		jid, err := types.ParseJID(l.ChatJID)
 		if err != nil {
-			_ = b.db.MarkLoanReminded(l.UserID, nowMs)
+			_ = b.loans.MarkLoanReminded(l.UserID, nowMs)
 			continue
 		}
 		sisa := updated.TotalDue - updated.Paid
@@ -86,13 +86,13 @@ func (b *bot) flushOverdueLoans() {
 			msg = &waE2E.Message{Conversation: proto.String(text)}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		_, err = b.client.SendMessage(ctx, jid, msg)
+		err = b.wa.SendMessage(ctx, jid, msg)
 		cancel()
 		if err != nil {
 			fmt.Println("[error] kirim pengingat pinjaman:", err)
 			continue
 		}
-		_ = b.db.MarkLoanReminded(l.UserID, nowMs)
+		_ = b.loans.MarkLoanReminded(l.UserID, nowMs)
 	}
 }
 
@@ -103,10 +103,11 @@ func (b *bot) loanVerifyMgr() *commands.LoanVerifyManager {
 	return b.loanVerify
 }
 
-func (b *bot) handlePinjam(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo) error {
+func (b *bot) handlePinjam(r *cmdRequest) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
 	fields := strings.Fields(args)
 	if len(fields) == 0 {
-		pool, _ := b.db.BotPool()
+		pool, _ := b.wallet.BotPool()
 		return b.replyText(ctx, chat, evt, fmt.Sprintf(
 			"Pakai: .pinjam <jumlah> [tenggat]\nContoh: .pinjam 100 1h (tenggat: 1j–7h, mis. 12j, 1h, 3h, 7h; default 1 hari)\nBunga: %d%% | Memakai verifikasi 2 langkah\n🏦 Kas pinjaman bot saat ini: %d koin",
 			commands.LoanInterestPercent, pool,
@@ -136,19 +137,19 @@ func (b *bot) handlePinjam(ctx context.Context, evt *events.Message, chat types.
 		now := time.Now()
 		nowMs := now.UnixMilli()
 		dueMs := now.Add(p.Tenor).UnixMilli()
-		bal, err := b.db.BorrowCoins(id, p.Amount, p.TotalDue, nowMs, dueMs)
+		bal, err := b.loans.BorrowCoins(id, p.Amount, p.TotalDue, nowMs, dueMs)
 		if err != nil {
 			switch {
 			case errors.Is(err, db.ErrLoanActive):
 				return b.replyText(ctx, chat, evt, "Kamu masih punya pinjaman aktif. Lunasi dulu dengan .bayar (cek detail: .pinjaman).")
 			case errors.Is(err, db.ErrPoolInsufficient):
-				pool, _ := b.db.BotPool()
+				pool, _ := b.wallet.BotPool()
 				return b.replyText(ctx, chat, evt, fmt.Sprintf("Kas pinjaman bot belum cukup. Kas tersedia: %d koin.", pool))
 			default:
 				return err
 			}
 		}
-		_ = b.db.SetLoanChatJID(id, chat.ToNonAD().String())
+		_ = b.loans.SetLoanChatJID(id, chat.ToNonAD().String())
 		return b.replyText(ctx, chat, evt, fmt.Sprintf(
 			"💸 Pinjaman disetujui!\n• Pokok: %d koin\n• Bunga (%d%%): %d koin\n• Total bayar: %d koin\n• Tenggat (%s): %s\n🪙 Saldo kamu: %d koin",
 			p.Amount, commands.LoanInterestPercent, p.TotalDue-p.Amount, p.TotalDue, p.TenorLabel, commands.FormatTimeWIB(dueMs), bal,
@@ -168,12 +169,12 @@ func (b *bot) handlePinjam(ctx context.Context, evt *events.Message, chat types.
 		return b.replyText(ctx, chat, evt, "Tenggat tidak valid. Pilih antara 1 jam sampai 7 hari (mis. 12j, 1h, 3h, 7h).")
 	}
 
-	if _, hasLoan, err := b.db.GetLoan(id); err != nil {
+	if _, hasLoan, err := b.loans.GetLoan(id); err != nil {
 		return err
 	} else if hasLoan {
 		return b.replyText(ctx, chat, evt, "Kamu masih punya pinjaman aktif. Lunasi dulu dengan .bayar (cek detail: .pinjaman).")
 	}
-	pool, err := b.db.BotPool()
+	pool, err := b.wallet.BotPool()
 	if err != nil {
 		return err
 	}
@@ -189,7 +190,7 @@ func (b *bot) handlePinjam(ctx context.Context, evt *events.Message, chat types.
 		amount, commands.LoanInterestPercent, interest, totalDue, tenorLabel, pending.Code, pending.Code,
 	)
 
-	if chat.Server == types.GroupServer && b.client != nil && !info.Sender.IsEmpty() {
+	if chat.Server == types.GroupServer && b.wa != nil && !info.Sender.IsEmpty() {
 		dm := fmt.Sprintf(
 			"🔐 *Kode Verifikasi Pinjaman*\nPokok: %d koin (total bayar %d koin, tenggat %s)\nKode: *%s* (berlaku 2 menit)\n\nKetik `.pinjam konfirmasi %s` di grup untuk mencairkan.",
 			amount, totalDue, tenorLabel, pending.Code, pending.Code,
@@ -204,7 +205,8 @@ func (b *bot) handlePinjam(ctx context.Context, evt *events.Message, chat types.
 	return b.replyText(ctx, chat, evt, summary)
 }
 
-func (b *bot) handleBayar(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo) error {
+func (b *bot) handleBayar(r *cmdRequest) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
 	raw := strings.TrimSpace(strings.ToLower(args))
 	var amount int64
 	if raw != "" && raw != "lunas" && raw != "all" && raw != "semua" {
@@ -216,14 +218,14 @@ func (b *bot) handleBayar(ctx context.Context, evt *events.Message, chat types.J
 	}
 
 	id := walletID(info)
-	_, _, _, _ = b.db.ApplyLoanPenalty(id, time.Now().UnixMilli())
-	paidNow, rem, bal, err := b.db.RepayLoan(id, amount)
+	_, _, _, _ = b.loans.ApplyLoanPenalty(id, time.Now().UnixMilli())
+	paidNow, rem, bal, err := b.loans.RepayLoan(id, amount)
 	if err != nil {
 		switch {
 		case errors.Is(err, db.ErrLoanNotFound):
 			return b.replyText(ctx, chat, evt, "Kamu tidak punya pinjaman aktif.")
 		case errors.Is(err, db.ErrInsufficient):
-			coins, _ := b.db.Wallet(id)
+			coins, _ := b.wallet.Wallet(id)
 			return b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo kamu tidak cukup. Saldo sekarang: %d koin.", coins))
 		default:
 			return err
@@ -236,8 +238,9 @@ func (b *bot) handleBayar(ctx context.Context, evt *events.Message, chat types.J
 	return b.replyText(ctx, chat, evt, fmt.Sprintf("💵 Cicilan diterima: %d koin.\n• Sisa tagihan: %d koin\n🪙 Saldo sekarang: %d koin", paidNow, rem, bal))
 }
 
-func (b *bot) handlePinjaman(ctx context.Context, evt *events.Message, chat types.JID, info types.MessageInfo) error {
-	pool, err := b.db.BotPool()
+func (b *bot) handlePinjaman(r *cmdRequest) error {
+	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
+	pool, err := b.wallet.BotPool()
 	if err != nil {
 		return err
 	}
@@ -245,7 +248,7 @@ func (b *bot) handlePinjaman(ctx context.Context, evt *events.Message, chat type
 	sb.WriteString(fmt.Sprintf("🏦 Kas pinjaman bot: %d koin\n", pool))
 
 	nowMs := time.Now().UnixMilli()
-	loan, ok, _, err := b.db.ApplyLoanPenalty(walletID(info), nowMs)
+	loan, ok, _, err := b.loans.ApplyLoanPenalty(walletID(info), nowMs)
 	if err != nil {
 		return err
 	}
@@ -269,14 +272,15 @@ func (b *bot) handlePinjaman(ctx context.Context, evt *events.Message, chat type
 	return b.replyText(ctx, chat, evt, sb.String())
 }
 
-func (b *bot) handleInvest(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo) error {
+func (b *bot) handleInvest(r *cmdRequest) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
 	id := walletID(info)
 	fields := strings.Fields(args)
 	if len(fields) == 0 {
-		pool, _ := b.db.BotPool()
-		bal, _ := b.db.Wallet(id)
+		pool, _ := b.wallet.BotPool()
+		bal, _ := b.wallet.Wallet(id)
 		maxAmt := commands.MaxInvestAmount(bal)
-		inv, ok, err := b.db.GetInvestment(id)
+		inv, ok, err := b.investments.GetInvestment(id)
 		if err != nil {
 			return err
 		}
@@ -305,7 +309,7 @@ func (b *bot) handleInvest(ctx context.Context, evt *events.Message, chat types.
 	if err != nil || amount < commands.MinInvestAmount {
 		return b.replyText(ctx, chat, evt, fmt.Sprintf("Minimal investasi adalah %d koin.", commands.MinInvestAmount))
 	}
-	bal, err := b.db.Wallet(id)
+	bal, err := b.wallet.Wallet(id)
 	if err != nil {
 		return err
 	}
@@ -326,7 +330,7 @@ func (b *bot) handleInvest(ctx context.Context, evt *events.Message, chat types.
 	rate, profit := commands.CalculateInvestment(amount, tenor)
 	now := time.Now()
 	matureMs := now.Add(tenor).UnixMilli()
-	newBal, err := b.db.CreateInvestment(id, amount, profit, now.UnixMilli(), matureMs)
+	newBal, err := b.investments.CreateInvestment(id, amount, profit, now.UnixMilli(), matureMs)
 	if err != nil {
 		switch {
 		case errors.Is(err, db.ErrInvestActive):
@@ -344,15 +348,16 @@ func (b *bot) handleInvest(ctx context.Context, evt *events.Message, chat types.
 	))
 }
 
-func (b *bot) handleWithdrawInvest(ctx context.Context, evt *events.Message, chat types.JID, info types.MessageInfo) error {
+func (b *bot) handleWithdrawInvest(r *cmdRequest) error {
+	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
 	id := walletID(info)
-	principal, profit, newBal, matured, err := b.db.WithdrawInvestment(id, time.Now().UnixMilli())
+	principal, profit, newBal, matured, err := b.investments.WithdrawInvestment(id, time.Now().UnixMilli())
 	if err != nil {
 		switch {
 		case errors.Is(err, db.ErrInvestNotFound):
 			return b.replyText(ctx, chat, evt, "Kamu tidak punya investasi aktif.")
 		case errors.Is(err, db.ErrPoolInsufficient):
-			pool, _ := b.db.BotPool()
+			pool, _ := b.wallet.BotPool()
 			return b.replyText(ctx, chat, evt, fmt.Sprintf("Kas bot sedang diputar oleh peminjam (tersedia %d koin). Coba lagi setelah ada yang melunasi pinjaman.", pool))
 		default:
 			return err
@@ -361,13 +366,13 @@ func (b *bot) handleWithdrawInvest(ctx context.Context, evt *events.Message, cha
 	if matured {
 		note := b.autoCollectNotice(id, principal+profit)
 		if note != "" {
-			newBal, _ = b.db.Wallet(id)
+			newBal, _ = b.wallet.Wallet(id)
 		}
 		return b.replyText(ctx, chat, evt, fmt.Sprintf("🎉 Investasi cair!\n• Pokok: %d koin\n• Bagi hasil: +%d koin%s\n🪙 Saldo sekarang: %d koin", principal, profit, note, newBal))
 	}
 	note := b.autoCollectNotice(id, principal)
 	if note != "" {
-		newBal, _ = b.db.Wallet(id)
+		newBal, _ = b.wallet.Wallet(id)
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf("💸 Investasi ditarik lebih awal (bagi hasil hangus).\n• Pokok dikembalikan: %d koin%s\n🪙 Saldo sekarang: %d koin", principal, note, newBal))
 }

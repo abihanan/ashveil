@@ -1,16 +1,12 @@
 package bot
 
 import (
-	"context"
 	crand "crypto/rand"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
-
-	"go.mau.fi/whatsmeow/types"
-	"go.mau.fi/whatsmeow/types/events"
 
 	"ashveil/internal/db"
 )
@@ -64,7 +60,8 @@ func parseRedeemCreate(args string) (coins int64, maxUses int, ok bool) {
 	return coins, maxUses, true
 }
 
-func (b *bot) handleAddCoins(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
+func (b *bot) handleAddCoins(r *cmdRequest) error {
+	ctx, evt, chat, args, isGroup := r.ctx, r.evt, r.chat, r.args, r.isGroup
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
@@ -94,10 +91,10 @@ func (b *bot) handleAddCoins(ctx context.Context, evt *events.Message, chat type
 		return b.replyText(ctx, chat, evt, "Jumlah harus angka positif.")
 	}
 	target := b.resolveTargetWallet(ctx, chat, isGroup, targetRaw)
-	if err := b.db.AddCoins(target, amount); err != nil {
+	if err := b.wallet.AddCoins(target, amount); err != nil {
 		return err
 	}
-	coins, err := b.db.Wallet(target)
+	coins, err := b.wallet.Wallet(target)
 	if err != nil {
 		return err
 	}
@@ -106,7 +103,8 @@ func (b *bot) handleAddCoins(ctx context.Context, evt *events.Message, chat type
 
 const redeemCreateUsage = "Pakai: .buatredeem <koin> [maks pakai] (contoh: .buatredeem 500 atau .buatredeem 100 10)"
 
-func (b *bot) handleCreateRedeem(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleCreateRedeem(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
@@ -118,17 +116,18 @@ func (b *bot) handleCreateRedeem(ctx context.Context, evt *events.Message, chat 
 	if err != nil {
 		return err
 	}
-	if err := b.db.CreateRedeemCode(code, coins, maxUses, time.Now().UnixMilli()); err != nil {
+	if err := b.redeemStore.CreateRedeemCode(code, coins, maxUses, time.Now().UnixMilli()); err != nil {
 		return err
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf("🎟️ Kode redeem dibuat!\nKode: %s\nKoin: %d\nMaks. pakai: %d\nPemakai: .redeem %s", code, coins, maxUses, code))
 }
 
-func (b *bot) handleListRedeem(ctx context.Context, evt *events.Message, chat types.JID) error {
+func (b *bot) handleListRedeem(r *cmdRequest) error {
+	ctx, evt, chat := r.ctx, r.evt, r.chat
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
-	codes, err := b.db.ListRedeemCodes()
+	codes, err := b.redeemStore.ListRedeemCodes()
 	if err != nil {
 		return err
 	}
@@ -147,7 +146,8 @@ func (b *bot) handleListRedeem(ctx context.Context, evt *events.Message, chat ty
 	return b.replyText(ctx, chat, evt, strings.TrimSpace(sb.String()))
 }
 
-func (b *bot) handleDeleteRedeem(ctx context.Context, evt *events.Message, chat types.JID, args string) error {
+func (b *bot) handleDeleteRedeem(r *cmdRequest) error {
+	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
@@ -155,7 +155,7 @@ func (b *bot) handleDeleteRedeem(ctx context.Context, evt *events.Message, chat 
 	if code == "" {
 		return b.replyText(ctx, chat, evt, "Pakai: .hapusredeem <kode>")
 	}
-	deleted, err := b.db.DeleteRedeemCode(code)
+	deleted, err := b.redeemStore.DeleteRedeemCode(code)
 	if err != nil {
 		return err
 	}
@@ -165,13 +165,14 @@ func (b *bot) handleDeleteRedeem(ctx context.Context, evt *events.Message, chat 
 	return b.replyText(ctx, chat, evt, "Kode redeem "+code+" dihapus.")
 }
 
-func (b *bot) handleRedeem(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo) error {
+func (b *bot) handleRedeem(r *cmdRequest) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
 	code := normalizeRedeemCode(args)
 	if code == "" {
 		return b.replyText(ctx, chat, evt, "Pakai: .redeem <kode>")
 	}
 	id := walletID(info)
-	coins, err := b.db.RedeemCode(code, id, time.Now().UnixMilli())
+	coins, err := b.redeemStore.RedeemCode(code, id, time.Now().UnixMilli())
 	if err != nil {
 		switch {
 		case errors.Is(err, db.ErrRedeemNotFound):
@@ -184,7 +185,7 @@ func (b *bot) handleRedeem(ctx context.Context, evt *events.Message, chat types.
 			return err
 		}
 	}
-	saldo, err := b.db.Wallet(id)
+	saldo, err := b.wallet.Wallet(id)
 	if err != nil {
 		return err
 	}

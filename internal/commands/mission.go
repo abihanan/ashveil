@@ -1,10 +1,14 @@
 package commands
 
-import "ashveil/internal/db"
-
 type MissionInfo struct {
 	Key    string
 	Title  string
+	Target int
+	Reward int64
+}
+
+// MissionReward adalah target dan hadiah koin satu misi harian.
+type MissionReward struct {
 	Target int
 	Reward int64
 }
@@ -21,10 +25,10 @@ func DailyMissions() []MissionInfo {
 	return out
 }
 
-func DailyMissionRewards() map[string]db.MissionReward {
-	out := make(map[string]db.MissionReward, len(dailyMissions))
+func DailyMissionRewards() map[string]MissionReward {
+	out := make(map[string]MissionReward, len(dailyMissions))
 	for _, m := range dailyMissions {
-		out[m.Key] = db.MissionReward{Target: m.Target, Reward: m.Reward}
+		out[m.Key] = MissionReward{Target: m.Target, Reward: m.Reward}
 	}
 	return out
 }

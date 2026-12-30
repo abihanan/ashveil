@@ -35,7 +35,8 @@ func (b *bot) replyPvpResult(ctx context.Context, chat types.JID, evt *events.Me
 	return b.replyText(ctx, chat, evt, res.Text)
 }
 
-func (b *bot) handlePvp(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
+func (b *bot) handlePvp(r *cmdRequest) error {
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	if !isGroup {
 		return b.replyText(ctx, chat, evt, "PvP taruhan hanya bisa di grup.")
 	}
@@ -72,7 +73,7 @@ func (b *bot) handlePvp(ctx context.Context, evt *events.Message, chat types.JID
 		choice := strings.Join(fields[1:], " ")
 		res := b.games.AcceptPvpChallenge(chatKey, myID, name, choice)
 		if !res.OK {
-			if cerr := b.db.AddCoins(myID, bet); cerr != nil {
+			if cerr := b.wallet.AddCoins(myID, bet); cerr != nil {
 				fmt.Println("[error] refund taruhan:", cerr)
 			}
 		}
@@ -107,7 +108,7 @@ func (b *bot) handlePvp(ctx context.Context, evt *events.Message, chat types.JID
 	}
 	res := b.games.CreatePvpChallenge(chatKey, myID, name, targetID, targetID, fields[0], bet, choice)
 	if !res.OK {
-		if cerr := b.db.AddCoins(myID, bet); cerr != nil {
+		if cerr := b.wallet.AddCoins(myID, bet); cerr != nil {
 			fmt.Println("[error] refund taruhan:", cerr)
 		}
 	}

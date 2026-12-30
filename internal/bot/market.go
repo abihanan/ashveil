@@ -1,15 +1,11 @@
 package bot
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
-
-	"go.mau.fi/whatsmeow/types"
-	"go.mau.fi/whatsmeow/types/events"
 
 	"ashveil/internal/commands"
 	"ashveil/internal/db"
@@ -31,12 +27,13 @@ func formatPriceTrend(price, prev int64) string {
 	}
 }
 
-func (b *bot) handlePasar(ctx context.Context, evt *events.Message, chat types.JID, info types.MessageInfo) error {
+func (b *bot) handlePasar(r *cmdRequest) error {
+	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
 	now := time.Now()
 	quotes := commands.MarketQuotes(now)
 	id := walletID(info)
-	bal, _ := b.db.Wallet(id)
-	holdings, err := b.db.GetHoldings(id)
+	bal, _ := b.wallet.Wallet(id)
+	holdings, err := b.market.GetHoldings(id)
 	if err != nil {
 		return err
 	}
@@ -85,7 +82,8 @@ func (b *bot) handlePasar(ctx context.Context, evt *events.Message, chat types.J
 	return b.replyText(ctx, chat, evt, sb.String())
 }
 
-func (b *bot) handleBeli(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo) error {
+func (b *bot) handleBeli(r *cmdRequest) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
 	if blocked, err := b.checkOverdueBlock(ctx, evt, chat, info); blocked {
 		return err
 	}
@@ -98,7 +96,7 @@ func (b *bot) handleBeli(ctx context.Context, evt *events.Message, chat types.JI
 		return b.replyText(ctx, chat, evt, "Aset tidak dikenal. Pilihan: ASH, VEIL, GOLD (cek .pasar).")
 	}
 	id := walletID(info)
-	bal, err := b.db.Wallet(id)
+	bal, err := b.wallet.Wallet(id)
 	if err != nil {
 		return err
 	}
@@ -119,7 +117,7 @@ func (b *bot) handleBeli(ctx context.Context, evt *events.Message, chat types.JI
 	}
 
 	totalCost := units * q.Price
-	newBal, err := b.db.BuyAsset(id, q.Asset.Code, units, totalCost)
+	newBal, err := b.market.BuyAsset(id, q.Asset.Code, units, totalCost)
 	if err != nil {
 		if errors.Is(err, db.ErrInsufficient) {
 			return b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo kamu tidak cukup (butuh %d koin, saldo %d koin).", totalCost, bal))
@@ -132,7 +130,8 @@ func (b *bot) handleBeli(ctx context.Context, evt *events.Message, chat types.JI
 	))
 }
 
-func (b *bot) handleJual(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo) error {
+func (b *bot) handleJual(r *cmdRequest) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
 	fields := strings.Fields(args)
 	if len(fields) < 2 {
 		return b.replyText(ctx, chat, evt, "Pakai: .jual <ASH|VEIL|GOLD> <jumlah|all>")
@@ -142,7 +141,7 @@ func (b *bot) handleJual(ctx context.Context, evt *events.Message, chat types.JI
 		return b.replyText(ctx, chat, evt, "Aset tidak dikenal. Pilihan: ASH, VEIL, GOLD (cek .pasar).")
 	}
 	id := walletID(info)
-	holdings, err := b.db.GetHoldings(id)
+	holdings, err := b.market.GetHoldings(id)
 	if err != nil {
 		return err
 	}
@@ -169,7 +168,7 @@ func (b *bot) handleJual(ctx context.Context, evt *events.Message, chat types.JI
 		units = n
 	}
 
-	proceeds, profit, newBal, err := b.db.SellAsset(id, q.Asset.Code, units, q.Price)
+	proceeds, profit, newBal, err := b.market.SellAsset(id, q.Asset.Code, units, q.Price)
 	if err != nil {
 		if errors.Is(err, db.ErrInsufficientAsset) {
 			return b.replyText(ctx, chat, evt, fmt.Sprintf("Unit %s kamu tidak cukup (dimiliki: %d unit).", q.Asset.Code, owned))
@@ -182,7 +181,7 @@ func (b *bot) handleJual(ctx context.Context, evt *events.Message, chat types.JI
 	}
 	note := b.autoCollectNotice(id, proceeds)
 	if note != "" {
-		newBal, _ = b.db.Wallet(id)
+		newBal, _ = b.wallet.Wallet(id)
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf(
 		"💰 Berhasil jual %d %s @ %d koin = %d koin (%s%d).%s\n🪙 Saldo sekarang: %d koin",

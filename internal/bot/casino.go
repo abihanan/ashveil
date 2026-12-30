@@ -19,9 +19,9 @@ func (b *bot) debitBet(ctx context.Context, evt *events.Message, chat types.JID,
 		return false, err
 	}
 	id := walletID(info)
-	if err := b.db.DebitCoins(id, bet); err != nil {
+	if err := b.wallet.DebitCoins(id, bet); err != nil {
 		if errors.Is(err, db.ErrInsufficient) {
-			coins, _ := b.db.Wallet(id)
+			coins, _ := b.wallet.Wallet(id)
 			return false, b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo kamu tidak cukup. Saldo sekarang: %d koin", coins))
 		}
 		return false, err
@@ -40,7 +40,7 @@ func (b *bot) replyBetResult(ctx context.Context, chat types.JID, evt *events.Me
 		b.recordBetStat(walletID(info), false)
 	}
 	if houseWin > 0 {
-		if err := b.db.AddBotPool(houseWin); err != nil {
+		if err := b.wallet.AddBotPool(houseWin); err != nil {
 			fmt.Println("[error] tambah kas bot:", err)
 		}
 	}
@@ -48,13 +48,14 @@ func (b *bot) replyBetResult(ctx context.Context, chat types.JID, evt *events.Me
 		if coins, ok := b.addGameCoins(info, payout); ok {
 			text += fmt.Sprintf("\n🪙 Saldo: %d koin", coins)
 		}
-	} else if coins, err := b.db.Wallet(walletID(info)); err == nil {
+	} else if coins, err := b.wallet.Wallet(walletID(info)); err == nil {
 		text += fmt.Sprintf("\n🪙 Saldo: %d koin", coins)
 	}
 	return b.replyText(ctx, chat, evt, text)
 }
 
-func (b *bot) handleSlot(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
+func (b *bot) handleSlot(r *cmdRequest) error {
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
 	}
@@ -80,7 +81,8 @@ func (b *bot) handleSlot(ctx context.Context, evt *events.Message, chat types.JI
 	return b.replyBetResult(ctx, chat, evt, info, text, payout, houseWin, outcome)
 }
 
-func (b *bot) handleRoulette(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
+func (b *bot) handleRoulette(r *cmdRequest) error {
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
 	}
@@ -116,7 +118,8 @@ func (b *bot) handleRoulette(ctx context.Context, evt *events.Message, chat type
 	return b.replyBetResult(ctx, chat, evt, info, text, payout, houseWin, outcome)
 }
 
-func (b *bot) handleDadu(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
+func (b *bot) handleDadu(r *cmdRequest) error {
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
 	}
@@ -152,7 +155,8 @@ func (b *bot) handleDadu(ctx context.Context, evt *events.Message, chat types.JI
 	return b.replyBetResult(ctx, chat, evt, info, text, payout, houseWin, outcome)
 }
 
-func (b *bot) handleKoin(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
+func (b *bot) handleKoin(r *cmdRequest) error {
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
 	}
@@ -191,7 +195,7 @@ func (b *bot) handleKoin(ctx context.Context, evt *events.Message, chat types.JI
 func (b *bot) applyCredits(credits []commands.CoinCredit) {
 	for _, c := range credits {
 		if c.Amount > 0 {
-			if err := b.db.AddCoins(c.ID, c.Amount); err != nil {
+			if err := b.wallet.AddCoins(c.ID, c.Amount); err != nil {
 				fmt.Println("[error] kredit koin:", err)
 			}
 		}
@@ -211,7 +215,7 @@ func (b *bot) replyTableResult(ctx context.Context, chat types.JID, evt *events.
 		b.applyCredits(res.Credits)
 	}
 	if res.OK && res.HouseWin > 0 {
-		if err := b.db.AddBotPool(res.HouseWin); err != nil {
+		if err := b.wallet.AddBotPool(res.HouseWin); err != nil {
 			fmt.Println("[error] tambah kas bot:", err)
 		}
 	}
@@ -221,7 +225,8 @@ func (b *bot) replyTableResult(ctx context.Context, chat types.JID, evt *events.
 	return b.replyText(ctx, chat, evt, res.Text)
 }
 
-func (b *bot) handleGroupBlackjack(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo) error {
+func (b *bot) handleGroupBlackjack(r *cmdRequest) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
 	if !b.groupCategoryOn(chat, true, "game") {
 		return b.replyText(ctx, chat, evt, "Fitur game sedang dimatikan di grup ini oleh admin.")
 	}
@@ -250,7 +255,7 @@ func (b *bot) handleGroupBlackjack(ctx context.Context, evt *events.Message, cha
 		}
 		res := b.games.JoinBlackjackTable(chatKey, myID, name)
 		if !res.OK {
-			if cerr := b.db.AddCoins(myID, bet); cerr != nil {
+			if cerr := b.wallet.AddCoins(myID, bet); cerr != nil {
 				fmt.Println("[error] refund taruhan:", cerr)
 			}
 		}
@@ -278,16 +283,17 @@ func (b *bot) handleGroupBlackjack(ctx context.Context, evt *events.Message, cha
 	}
 	res := b.games.CreateBlackjackTable(chatKey, myID, name, bet)
 	if !res.OK {
-		if cerr := b.db.AddCoins(myID, bet); cerr != nil {
+		if cerr := b.wallet.AddCoins(myID, bet); cerr != nil {
 			fmt.Println("[error] refund taruhan:", cerr)
 		}
 	}
 	return b.replyTableResult(ctx, chat, evt, res)
 }
 
-func (b *bot) handleBlackjack(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
+func (b *bot) handleBlackjack(r *cmdRequest) error {
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	if isGroup {
-		return b.handleGroupBlackjack(ctx, evt, chat, args, info)
+		return b.handleGroupBlackjack(&cmdRequest{ctx: ctx, evt: evt, chat: chat, args: args, info: info, isGroup: isGroup})
 	}
 	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
 	if !ok {
@@ -327,7 +333,7 @@ func (b *bot) handleBlackjack(ctx context.Context, evt *events.Message, chat typ
 	res, err := b.games.StartBlackjack(key, bet)
 	if err != nil {
 		// game tidak jadi dimulai: kembalikan taruhan
-		if cerr := b.db.AddCoins(walletID(info), bet); cerr != nil {
+		if cerr := b.wallet.AddCoins(walletID(info), bet); cerr != nil {
 			fmt.Println("[error] refund taruhan:", cerr)
 		}
 		if errors.Is(err, commands.ErrGameActive) {

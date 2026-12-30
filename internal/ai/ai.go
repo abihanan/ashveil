@@ -84,6 +84,7 @@ type Client struct {
 	ttsVoice          string
 	openRouterKey     string
 	openRouterBaseURL string
+	defaultName       string
 }
 
 func New(apiKey, model string) *Client {
@@ -98,18 +99,55 @@ func New(apiKey, model string) *Client {
 	}
 }
 
-// SetMenu mengatur teks daftar perintah yang dikembalikan tool lihat_menu.
-func (c *Client) SetMenu(text string) {
-	c.mu.Lock()
-	c.menu = text
-	c.mu.Unlock()
+// Config adalah seluruh konfigurasi AI yang diserahkan pemanggil sekaligus.
+// Penerapan lewat Configure menggantikan nilai sebelumnya; field kosong
+// mengosongkan konfigurasi yang bersangkutan.
+type Config struct {
+	Menu          string            // teks daftar perintah untuk tool lihat_menu
+	MenuSummary   string            // ringkasan menu yang selalu ikut di prompt
+	DataFile      string            // file catatan pemilik (mis. data.md)
+	Names         []string          // nama AI yang dikenal; kosong = DefaultName
+	Personalities map[string]string // kepribadian per nama (huruf kecil)
+	Bodies        map[string]string // isi personalities.md per nama (huruf kecil)
+	TTSModel      string
+	TTSVoice      string
+	OpenRouterKey string
+	DefaultName   string // nama AI cadangan saat Names kosong
 }
 
-// SetMenuSummary mengatur ringkasan menu bot yang selalu ikut di prompt,
-// supaya AI paham perintah bot tanpa harus memanggil tool dulu.
-func (c *Client) SetMenuSummary(text string) {
+// Configure menerapkan seluruh konfigurasi AI dalam satu kali kunci.
+func (c *Client) Configure(cfg Config) {
+	cleanNames := make([]string, 0, len(cfg.Names))
+	for _, n := range cfg.Names {
+		if n = strings.TrimSpace(n); n != "" {
+			cleanNames = append(cleanNames, n)
+		}
+	}
+	cleanMap := func(items map[string]string) map[string]string {
+		out := make(map[string]string, len(items))
+		for k, v := range items {
+			key := strings.ToLower(strings.TrimSpace(k))
+			val := strings.TrimSpace(v)
+			if key != "" && val != "" {
+				out[key] = val
+			}
+		}
+		return out
+	}
+	personas := cleanMap(cfg.Personalities)
+	bodies := cleanMap(cfg.Bodies)
+
 	c.mu.Lock()
-	c.menuSummary = strings.TrimSpace(text)
+	c.menu = cfg.Menu
+	c.menuSummary = strings.TrimSpace(cfg.MenuSummary)
+	c.dataPath = cfg.DataFile
+	c.names = cleanNames
+	c.personalities = personas
+	c.bodies = bodies
+	c.ttsModel = strings.TrimSpace(cfg.TTSModel)
+	c.ttsVoice = strings.TrimSpace(cfg.TTSVoice)
+	c.openRouterKey = strings.TrimSpace(cfg.OpenRouterKey)
+	c.defaultName = strings.TrimSpace(cfg.DefaultName)
 	c.mu.Unlock()
 }
 
@@ -124,79 +162,9 @@ func (c *Client) menuSummaryContext() string {
 		truncate(summary, 3000)
 }
 
-// SetDataFile mengatur file catatan pemilik (mis. data.md) yang isinya
-// dibaca saat runtime dan dijadikan konteks tambahan untuk AI.
-func (c *Client) SetDataFile(path string) {
-	c.mu.Lock()
-	c.dataPath = path
-	c.mu.Unlock()
-}
-
-// SetNames mengatur nama AI yang dikenal; kosong berarti kembali ke default.
-func (c *Client) SetNames(names []string) {
-	clean := make([]string, 0, len(names))
-	for _, n := range names {
-		if n = strings.TrimSpace(n); n != "" {
-			clean = append(clean, n)
-		}
-	}
-	c.mu.Lock()
-	c.names = clean
-	c.mu.Unlock()
-}
-
-func formatAINames(names []string) string {
-	clean := make([]string, 0, len(names))
-	for _, n := range names {
-		if n = strings.TrimSpace(n); n != "" {
-			clean = append(clean, n)
-		}
-	}
-	switch len(clean) {
-	case 0:
-		return defaultAIName
-	case 1:
-		return clean[0]
-	default:
-		return strings.Join(clean[:len(clean)-1], ", ") + " atau " + clean[len(clean)-1]
-	}
-}
-
-// SetPersonalities mengatur kepribadian tambahan per nama AI (kunci huruf kecil).
-func (c *Client) SetPersonalities(items map[string]string) {
-	clean := make(map[string]string, len(items))
-	for k, v := range items {
-		key := strings.ToLower(strings.TrimSpace(k))
-		val := strings.TrimSpace(v)
-		if key != "" && val != "" {
-			clean[key] = val
-		}
-	}
-	c.mu.Lock()
-	c.personalities = clean
-	c.mu.Unlock()
-}
-
-// SetPersonalityBodies mengatur isi personalities.md per nama AI (kunci huruf
-// kecil). Isi untuk nama yang dipanggil menggantikan gaya bicara bawaan di
-// prompt; aturan bot tetap selalu ditambahkan sesudahnya.
-func (c *Client) SetPersonalityBodies(items map[string]string) {
-	clean := make(map[string]string, len(items))
-	for k, v := range items {
-		key := strings.ToLower(strings.TrimSpace(k))
-		val := strings.TrimSpace(v)
-		if key != "" && val != "" {
-			clean[key] = val
-		}
-	}
-	c.mu.Lock()
-	c.bodies = clean
-	c.mu.Unlock()
-}
-
 // activeAIName memilih nama yang dipakai: nama yang dipanggil kalau ada,
 // kalau tidak nama pertama yang terdaftar, kalau tidak ada default.
-func activeAIName(names []string, called string) string {
+func activeAIName(names []string, called, fallback string) string {
 	if called = strings.TrimSpace(called); called != "" {
 		return called
 	}
@@ -204,6 +172,9 @@ func activeAIName(names []string, called string) string {
 		if n = strings.TrimSpace(n); n != "" {
 			return n
 		}
+	}
+	if fallback = strings.TrimSpace(fallback); fallback != "" {
+		return fallback
 	}
 	return defaultAIName
 }
@@ -213,8 +184,9 @@ func (c *Client) systemPromptFor(called string) string {
 	names := append([]string(nil), c.names...)
 	personas := c.personalities
 	bodies := c.bodies
+	fallback := c.defaultName
 	c.mu.Unlock()
-	name := activeAIName(names, called)
+	name := activeAIName(names, called, fallback)
 	if body := strings.TrimSpace(bodies[strings.ToLower(name)]); body != "" {
 		return "Namamu " + name + ", asisten AI di WhatsApp.\n\n" +
 			truncate(body, maxPersonalityBodyRunes) + "\n\n" + systemPromptRules
@@ -413,22 +385,6 @@ func (c *Client) doGenerate(ctx context.Context, model string, payload apiReques
 		return &cp, nil
 	}
 	return nil, errors.New("jawaban AI kosong")
-}
-
-// SetTTSModel mengatur model dan suara OpenRouter untuk Synthesize.
-// Voice kosong berarti field voice tidak dikirim (Fish Audio tidak mewajibkannya).
-func (c *Client) SetTTSModel(model, voice string) {
-	c.mu.Lock()
-	c.ttsModel = strings.TrimSpace(model)
-	c.ttsVoice = strings.TrimSpace(voice)
-	c.mu.Unlock()
-}
-
-// SetOpenRouterKey mengatur API key OpenRouter untuk Synthesize.
-func (c *Client) SetOpenRouterKey(key string) {
-	c.mu.Lock()
-	c.openRouterKey = strings.TrimSpace(key)
-	c.mu.Unlock()
 }
 
 const maxSpeechAudioBytes = 25 << 20

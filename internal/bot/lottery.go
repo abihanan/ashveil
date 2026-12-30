@@ -24,14 +24,15 @@ func (b *bot) replyLotteryResult(ctx context.Context, chat types.JID, evt *event
 		b.applyCredits(res.Credits)
 	}
 	if res.OK && res.HouseFee > 0 {
-		if err := b.db.AddBotPool(res.HouseFee); err != nil {
+		if err := b.wallet.AddBotPool(res.HouseFee); err != nil {
 			fmt.Println("[error] tambah fee lotere ke kas bot:", err)
 		}
 	}
 	return b.replyText(ctx, chat, evt, res.Text)
 }
 
-func (b *bot) handleLotere(ctx context.Context, evt *events.Message, chat types.JID, args string, info types.MessageInfo, isGroup bool) error {
+func (b *bot) handleLotere(r *cmdRequest) error {
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	if !isGroup {
 		return b.replyText(ctx, chat, evt, "Lotere hanya bisa dimainkan di grup.")
 	}
@@ -73,7 +74,7 @@ func (b *bot) handleLotere(ctx context.Context, evt *events.Message, chat types.
 		}
 		res := mgr.Join(chatKey, myID, name, count)
 		if !res.OK {
-			if cerr := b.db.AddCoins(myID, cost); cerr != nil {
+			if cerr := b.wallet.AddCoins(myID, cost); cerr != nil {
 				fmt.Println("[error] refund tiket lotere:", cerr)
 			}
 		}
@@ -96,7 +97,7 @@ func (b *bot) handleLotere(ctx context.Context, evt *events.Message, chat types.
 	}
 	res := mgr.Open(chatKey, myID, name, price)
 	if !res.OK {
-		if cerr := b.db.AddCoins(myID, price); cerr != nil {
+		if cerr := b.wallet.AddCoins(myID, price); cerr != nil {
 			fmt.Println("[error] refund buka lotere:", cerr)
 		}
 	}
