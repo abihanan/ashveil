@@ -13,9 +13,8 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 )
 
-// waTransport adalah seam antara modul bot dan WhatsApp. Semua handler hanya
-// memanggil antarmuka ini, jadi di tes bisa diganti adapter palsu tanpa
-// koneksi jaringan.
+// waTransport adalah seam antara modul bot dan WhatsApp; di tes bisa diganti
+// adapter palsu tanpa koneksi jaringan.
 type waTransport interface {
 	SendMessage(ctx context.Context, to types.JID, msg *waE2E.Message) error
 	Download(ctx context.Context, msg whatsmeow.DownloadableMessage) ([]byte, error)

@@ -70,9 +70,8 @@ func VideoStickerArgs(quality int, input, output string) []string {
 	}
 }
 
-// StickerAudioArgs membuat argumen ffmpeg untuk mengambil suara video lalu
-// mengubahnya jadi Ogg Opus mono 48 kHz (format audio stiker bersuara).
-// Durasi dipotong sama dengan durasi maksimal stiker video.
+// StickerAudioArgs membuat argumen ffmpeg untuk mengambil suara video jadi
+// Ogg Opus mono 48 kHz, dipotong selama durasi maksimal stiker video.
 func StickerAudioArgs(input, output string) []string {
 	return []string{
 		"-hide_banner", "-loglevel", "error",

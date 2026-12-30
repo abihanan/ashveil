@@ -32,9 +32,8 @@ const (
 	stickerChoiceCancel
 )
 
-// stickerPending menyimpan video yang menunggu dipilih mau dijadikan stiker
-// biasa (GIF) atau stiker bersuara. Video disimpan di memori sementara
-// (maks. 2 menit) supaya tidak perlu diunduh ulang.
+// stickerPending menyimpan video yang menunggu dipilih mau jadi stiker biasa
+// (GIF) atau bersuara; disimpan di memori (maks. 2 menit) agar tidak diunduh ulang.
 type stickerPending struct {
 	video   []byte
 	expires time.Time
@@ -88,8 +87,7 @@ func (b *bot) setStickerPending(info types.MessageInfo, video []byte) {
 }
 
 // consumeStickerChoice mengambil video tertunda kalau teks adalah pilihan
-// yang valid (1/gif, 2/suara, atau batal). Teks lain dibiarkan jatuh ke
-// pemrosesan biasa dan pilihannya tetap menunggu sampai kedaluwarsa.
+// valid (1/gif, 2/suara, batal); teks lain jatuh ke pemrosesan biasa.
 func (b *bot) consumeStickerChoice(info types.MessageInfo, text string) (video []byte, action stickerChoiceAction, ok bool) {
 	b.stickerMu.Lock()
 	defer b.stickerMu.Unlock()

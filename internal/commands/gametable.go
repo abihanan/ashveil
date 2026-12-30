@@ -176,9 +176,8 @@ func (g *GameManager) Start(key, gameKey string, diff Difficulty, stake int64) G
 	return prompt
 }
 
-// gameForLocked mengembalikan implementasi Game untuk state yang sedang
-// berjalan. gameKey disimpan di peta active; fallback tipe dipakai untuk state
-// yang diisi langsung (mis. di tes).
+// gameForLocked mengembalikan implementasi Game untuk state berjalan; fallback
+// tipe dipakai untuk state yang diisi langsung (mis. di tes).
 func (g *GameManager) gameForLocked(key string, state gameState) (Game, bool) {
 	if gm, ok := gameLookup[g.active[key]]; ok {
 		return gm, true
@@ -216,9 +215,8 @@ func (g *GameManager) gameForLocked(key string, state gameState) (Game, bool) {
 	return gm, ok
 }
 
-// Answer memproses teks bebas sebagai jawaban game yang sedang berjalan.
-// Aturan validasi teks bebas (sama seperti lama) berlaku di sini; handled=false
-// berarti teks bukan jawaban game yang sedang berjalan.
+// Answer memproses teks bebas sebagai jawaban game yang sedang berjalan;
+// handled=false berarti teks bukan jawaban game yang sedang berjalan.
 func (g *GameManager) Answer(key, text string) (reply string, handled, done, won bool) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -230,7 +228,7 @@ func (g *GameManager) Answer(key, text string) (reply string, handled, done, won
 	if state == nil {
 		return "", false, false, false
 	}
-	switch state.(type) {
+	switch typed := state.(type) {
 	case *tebakAngkaState:
 		if _, err := strconv.Atoi(text); err != nil {
 			return "", false, false, false
@@ -260,7 +258,7 @@ func (g *GameManager) Answer(key, text string) (reply string, handled, done, won
 		if len([]rune(text)) > 40 {
 			return "", false, false, false
 		}
-		if _, valid := kuisIndex(state.(*kuisState), text); !valid {
+		if _, valid := kuisIndex(typed, text); !valid {
 			return "", false, false, false
 		}
 	case *bankGameState:

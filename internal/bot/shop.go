@@ -37,7 +37,7 @@ func (b *bot) handleToko(r *cmdRequest) error {
 				tag = fmt.Sprintf(" 🛡️ (aktif %s)", commands.FormatDurationShort(rem))
 			}
 		}
-		sb.WriteString(fmt.Sprintf("• *%s* (%s) — %d koin%s\n  %s\n", it.Code, it.Name, it.Price, tag, it.Description))
+		sb.WriteString(fmt.Sprintf("• *%s* (%s): %d koin%s\n  %s\n", it.Code, it.Name, it.Price, tag, it.Description))
 	}
 	sb.WriteString(fmt.Sprintf("\n🪙 Saldo: %d koin\nPakai: .belitoko <kode> (atau .toko beli <kode>)", bal))
 	return b.replyText(ctx, chat, evt, sb.String())

@@ -29,10 +29,8 @@ const (
 	personalityDisplayRunes = 300
 )
 
-// aiSettings adalah satu-satunya modul yang membaca/menulis setting AI
-// (aichat, aichat_tts, ainames, aipersonalities), nama AI, kepribadian dari
-// personalities.md, dan profil AI pengguna; lalu menyerahkan konfigurasi
-// lengkap ke ai.Client lewat satu Configure.
+// aiSettings adalah satu-satunya modul untuk setting AI, nama AI, kepribadian,
+// profiles, dan menyerahkan konfigurasi lengkap ke ai.Client lewat Configure.
 type aiSettings struct {
 	cfg             config.Config
 	settings        db.SettingsStore
@@ -250,13 +248,8 @@ func truncateRunesEllipsis(s string, max int) string {
 	return string(r[:max]) + "..."
 }
 
-// parsePersonalityMarkdown memetakan isi personalities.md ke kepribadian per
-// nama AI (kunci huruf kecil). Dua format didukung:
-//   - "# PERSONALITIES.md - Jarvis" lalu subbagian "## Identity", "## Tone", dst.
-//     (heading "##" di dalam format ini adalah isi, bukan nama baru)
-//   - "## Jarvis" langsung sebagai nama bagian.
-//
-// Bagian untuk nama yang tidak aktif diabaikan.
+// parsePersonalityMarkdown memetakan personalities.md ke kepribadian per nama AI (kunci huruf kecil)
+// dengan format "# PERSONALITIES.md - Nama" atau "## Nama"; nama yang tidak aktif diabaikan.
 func parsePersonalityMarkdown(content string, names []string) map[string]string {
 	out := map[string]string{}
 	content = strings.ReplaceAll(content, "\r\n", "\n")

@@ -48,7 +48,7 @@ func (b *bot) handleMisi(r *cmdRequest) error {
 		default:
 			status = fmt.Sprintf("⏳ %d/%d", cur, m.Target)
 		}
-		sb.WriteString(fmt.Sprintf("• %s (+%d koin) — %s\n", m.Title, m.Reward, status))
+		sb.WriteString(fmt.Sprintf("• %s (+%d koin): %s\n", m.Title, m.Reward, status))
 	}
 	if ready {
 		sb.WriteString("\nKetik .misi klaim (atau .klaimmisi) untuk ambil hadiah!")

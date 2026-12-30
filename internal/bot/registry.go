@@ -28,8 +28,7 @@ type cmdEntry struct {
 }
 
 // commandRegistry adalah satu-satunya tempat daftar perintah, alias, menu, dan
-// handler. Routing, .menu, .help, dan prompt AI membaca registry ini supaya
-// tidak bisa berbeda satu sama lain.
+// handler; routing, .menu, .help, dan prompt AI semuanya membacanya.
 var commandRegistry = []cmdEntry{
 	{
 		Info:    commands.CommandInfo{Name: "ping", Category: "AI & Info", Usage: ".ping", Help: "cek bot nyala.", Main: true},
@@ -466,10 +465,8 @@ var (
 	commandInfoList []commands.CommandInfo
 )
 
-// init membangun lookup token -> entry dan daftar metadata menu/help dari
-// registry. Dilakukan di init (bukan var initializer) supaya handler yang
-// membaca commandInfoList tidak membentuk initialization cycle dengan
-// commandRegistry.
+// init membangun lookup token -> entry dan metadata menu/help; memakai init
+// supaya tidak terjadi initialization cycle dengan commandRegistry.
 func init() {
 	commandLookup = make(map[string]*cmdEntry, len(commandRegistry)*2)
 	commandInfoList = make([]commands.CommandInfo, 0, len(commandRegistry))

@@ -105,8 +105,7 @@ func (b *bot) handleToQR(r *cmdRequest) error {
 	return b.sendImage(ctx, chat, evt, png, "image/png", "Here you go!", false)
 }
 
-// handleSetPP mengganti foto profil bot lewat IQ mentah karena whatsmeow
-// versi ini belum menyediakan fungsi publik untuk foto profil sendiri.
+// handleSetPP mengganti foto profil bot dari gambar yang dikirim atau di-reply.
 func (b *bot) handleSetPP(r *cmdRequest) error {
 	ctx, evt, chat := r.ctx, r.evt, r.chat
 	if !b.isOwner(evt.Info) {

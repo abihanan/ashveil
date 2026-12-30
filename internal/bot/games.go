@@ -17,9 +17,8 @@ import (
 	"ashveil/internal/db"
 )
 
-// parseGameStartArgs membaca argumen mulai game gaya judi:
-// [taruhan] [level], misalnya ".tebakangka 50 sulit". Tanpa angka berarti
-// tanpa taruhan (hadiah flat per level seperti sebelumnya).
+// parseGameStartArgs membaca argumen mulai game gaya judi: [taruhan] [level],
+// misalnya ".tebakangka 50 sulit"; tanpa angka berarti hadiah flat per level.
 func parseGameStartArgs(args string) (int64, commands.Difficulty) {
 	stake := int64(0)
 	diff := commands.DifficultySedang

@@ -26,6 +26,12 @@ logs
 *.test
 *_test.go
 
+# dokumen selain README dan personalities tidak ikut di repo
+*.md
+!README.md
+!personalities.md
+!personalities.example.md
+
 # IntelliJ based IDEs
 .idea
 

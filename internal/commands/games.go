@@ -382,9 +382,8 @@ func (g *GameManager) GuessTebakAngka(key string, guess int) (string, bool, bool
 	}
 }
 
-// StartKuismathDiff memulai soal matematika per level: mudah hanya + dan -
-// (angka 1-20), sedang +,-,x (angka 1-20), sulit +,-,x,: (angka lebih besar,
-// pembagian selalu pas).
+// StartKuismathDiff memulai soal matematika per level: mudah + atau - (1-20),
+// sedang +,-,x (1-20), sulit +,-,x,: (angka lebih besar, pembagian selalu pas).
 func (g *GameManager) StartKuismathDiff(key string, diff Difficulty, stake int64) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -490,7 +489,7 @@ var tebakBankHard = []tebakEntry{
 // StartTebakDiff memulai tebak kata dengan bank kata per level: mudah kata
 // pendek (bank lama), sedang kata menengah, sulit kata panjang.
 func (g *GameManager) StartTebakDiff(key string, diff Difficulty, stake int64) string {
-	bank := tebakBank
+	var bank []tebakEntry
 	switch diff {
 	case DifficultyMudah:
 		bank = tebakBank

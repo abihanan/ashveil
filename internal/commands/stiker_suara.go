@@ -64,8 +64,7 @@ func StickerChoicePrompt() string {
 }
 
 // SoundStickerMessage membungkus StickerMessage + AudioMessage menjadi pesan
-// stiker bersuara WhatsApp: AudioStickerMessage -> StickerMessage yang
-// AudioMessage-nya terisi, ditambah MessageSecret acak seperti WA Web.
+// stiker bersuara (AudioStickerMessage) dengan MessageSecret acak seperti WA Web.
 func SoundStickerMessage(st *waE2E.StickerMessage, audio *waE2E.AudioMessage, animated bool) (*waE2E.Message, error) {
 	if st == nil || audio == nil {
 		return nil, errors.New("stiker atau audio kosong")

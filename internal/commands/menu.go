@@ -2,9 +2,8 @@ package commands
 
 import "strings"
 
-// CommandInfo adalah metadata satu perintah untuk menu dan help. Daftarnya
-// dipegang registry di internal/bot supaya menu dan routing tidak bisa
-// berbeda.
+// CommandInfo adalah metadata satu perintah untuk menu dan help; daftarnya
+// dipegang registry di internal/bot supaya menu dan routing tidak berbeda.
 type CommandInfo struct {
 	Name     string
 	Aliases  []string

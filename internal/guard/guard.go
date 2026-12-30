@@ -109,9 +109,8 @@ func equalFoldRunes(a, b []rune) bool {
 	return true
 }
 
-// ExtractBotPrompt mendeteksi panggilan satu nama bot sebagai kata utuh di mana saja
-// dalam pesan (mis. "Ashveil, lihat menu", "hi ashveil") lalu membuang nama
-// bot dari prompt. Case-insensitive.
+// ExtractBotPrompt mendeteksi panggilan satu nama bot sebagai kata utuh di mana
+// saja dalam pesan lalu membuang nama bot dari prompt. Case-insensitive.
 func ExtractBotPrompt(text, botName string) (string, bool) {
 	return ExtractBotPrompts(text, []string{botName})
 }
@@ -129,8 +128,7 @@ func ExtractBotPrompts(text string, botNames []string) (string, bool) {
 }
 
 // ExtractBotPromptMatch seperti ExtractBotPrompts, ditambah nama AI yang
-// pertama kali disebut (sesuai ejaan di botNames) supaya kepribadian per nama
-// bisa dipilih.
+// pertama disebut (ejaan dari botNames) supaya kepribadian per nama bisa dipilih.
 func ExtractBotPromptMatch(text string, botNames []string) (string, string, bool) {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {

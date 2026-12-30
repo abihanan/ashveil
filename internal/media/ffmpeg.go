@@ -1,6 +1,5 @@
-// Package media menjalankan konversi media dengan ffmpeg: mencari binary,
-// membuat folder sementara, menjalankan proses, dan menyusun pesan error.
-// Pemanggil cukup meminta hasil jadi, mis. VideoToSticker atau VoiceNote.
+// Package media menjalankan konversi media dengan ffmpeg: mencari binary, membuat
+// folder sementara, menjalankan proses, menyusun pesan error, dan menyerahkan hasil jadi.
 package media
 
 import (
@@ -131,9 +130,8 @@ func (f *FFmpeg) VoiceNote(ctx context.Context, audio []byte, tempo float64) ([]
 	return data, nil
 }
 
-// VideoToStickerAudio mengambil suara di dalam video lalu mengubahnya jadi
-// Ogg Opus siap dipakai sebagai audio stiker bersuara. Video tanpa suara
-// menghasilkan error.
+// VideoToStickerAudio mengambil suara video jadi Ogg Opus siap pakai untuk
+// stiker bersuara; video tanpa suara menghasilkan error.
 func (f *FFmpeg) VideoToStickerAudio(ctx context.Context, video []byte) ([]byte, error) {
 	bin, err := f.findBinary()
 	if err != nil {

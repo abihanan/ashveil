@@ -178,7 +178,7 @@ func Run() error {
 	case n > 0:
 		fmt.Printf("[info] kepribadian dari %s dimuat untuk %d nama AI\n", b.aiSettings.personalityPath(), n)
 	case !fileExists(b.aiSettings.personalityPath()):
-		fmt.Printf("[warn] %s tidak ditemukan (dicari dari folder kerja bot dan folder binary) — kepribadian AI memakai bawaan database/perintah\n", b.aiSettings.personalityPath())
+		fmt.Printf("[warn] %s tidak ditemukan (dicari dari folder kerja bot dan folder binary), kepribadian AI memakai bawaan database/perintah\n", b.aiSettings.personalityPath())
 	default:
 		fmt.Printf("[warn] %s dimuat tapi tidak ada bagian yang cocok dengan nama AI aktif (%s)\n", b.aiSettings.personalityPath(), strings.Join(b.aiSettings.names(), ", "))
 	}

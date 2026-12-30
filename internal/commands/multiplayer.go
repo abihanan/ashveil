@@ -63,7 +63,7 @@ func (g *GameManager) bjTableLobbyTextLocked(t *blackjackTable, prefix string) s
 	if prefix != "" {
 		sb.WriteString(prefix + "\n")
 	}
-	sb.WriteString(fmt.Sprintf("🃏 Meja blackjack — taruhan %d koin\nPemain (%d):\n", t.Bet, len(t.Players)))
+	sb.WriteString(fmt.Sprintf("🃏 Meja blackjack, taruhan %d koin\nPemain (%d):\n", t.Bet, len(t.Players)))
 	for i, p := range t.Players {
 		sb.WriteString(fmt.Sprintf("%d. %s\n", i+1, p.Name))
 	}
@@ -263,11 +263,11 @@ func (g *GameManager) StartBlackjackTable(chatKey, playerID string) BlackjackTab
 		for _, p := range t.Players {
 			sb.WriteString(bjPlayerLine(p))
 			if p.Natural {
-				sb.WriteString(" — 🤝 Push, taruhan dikembalikan.\n")
+				sb.WriteString(", 🤝 Push, taruhan dikembalikan.\n")
 				credits = append(credits, CoinCredit{ID: p.ID, Amount: p.Bet})
 				outcomes = append(outcomes, PlayerOutcome{ID: p.ID, Result: "push"})
 			} else {
-				sb.WriteString(fmt.Sprintf(" — kalah %d koin.\n", p.Bet))
+				sb.WriteString(fmt.Sprintf(", kalah %d koin.\n", p.Bet))
 				outcomes = append(outcomes, PlayerOutcome{ID: p.ID, Result: "loss"})
 			}
 		}
@@ -292,7 +292,7 @@ func (g *GameManager) StartBlackjackTable(chatKey, playerID string) BlackjackTab
 	for _, p := range t.Players {
 		sb.WriteString(bjPlayerLine(p))
 		if p.Natural {
-			sb.WriteString(" — 🃏 Blackjack!\n")
+			sb.WriteString(", 🃏 Blackjack!\n")
 		} else {
 			sb.WriteByte('\n')
 		}
@@ -456,7 +456,7 @@ func (g *GameManager) bjTableSettleLocked(chatKey string, t *blackjackTable) Bla
 			res = "🤝 Push, taruhan dikembalikan"
 			outcome = "push"
 		}
-		sb.WriteString(bjPlayerLine(p) + " — " + res + "\n")
+		sb.WriteString(bjPlayerLine(p) + ", " + res + "\n")
 		if payout > 0 {
 			credits = append(credits, CoinCredit{ID: p.ID, Amount: payout})
 		}
@@ -469,7 +469,7 @@ func (g *GameManager) bjTableSettleLocked(chatKey string, t *blackjackTable) Bla
 	return BlackjackTableResult{Text: strings.TrimSpace(sb.String()), OK: true, Credits: credits, Outcomes: outcomes, HouseWin: houseWin}
 }
 
-// --- PvP taruhan antar pemain ---
+// PvP taruhan antar pemain
 
 type pvpChallenge struct {
 	ChallengerID   string
@@ -661,7 +661,7 @@ func (g *GameManager) AcceptPvpChallenge(chatKey, playerID, playerName, choice s
 		case rc == ro:
 			credits = append(credits, CoinCredit{ID: ch.ChallengerID, Amount: ch.Bet}, CoinCredit{ID: playerID, Amount: ch.Bet})
 			pushBoth()
-			text = fmt.Sprintf("🎲 Dadu: %s %d vs %s %d — seri! Taruhan dikembalikan.", ch.ChallengerName, rc, playerName, ro)
+			text = fmt.Sprintf("🎲 Dadu: %s %d vs %s %d, seri! Taruhan dikembalikan.", ch.ChallengerName, rc, playerName, ro)
 		case rc > ro:
 			credits = append(credits, CoinCredit{ID: ch.ChallengerID, Amount: ch.Bet * 2})
 			challengerWins()

@@ -1,6 +1,5 @@
-// Package db menyimpan data bot (pengingat, AFK, media, ekonomi, dll.) di SQLite.
-// Setiap domain punya interface sendiri dan *DB menjadi adapter sqlite di
-// belakang semuanya.
+// Package db menyimpan data bot (pengingat, AFK, media, ekonomi, dll.) di
+// SQLite; setiap domain punya interface sendiri dengan *DB sebagai adapter.
 package db
 
 import (

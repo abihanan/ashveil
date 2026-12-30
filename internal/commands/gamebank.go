@@ -9,8 +9,7 @@ import (
 	"time"
 )
 
-// Bank soal tebak* tersimpan lokal (diunduh sekali dari database publik
-// BochilTeam) supaya bot tidak perlu mengambilnya live setiap permainan.
+// Bank soal tebak* tersimpan lokal (database publik BochilTeam).
 //
 //go:embed gamedata/tebakgambar.json gamedata/tebakkata.json gamedata/tebakkalimat.json gamedata/tebaklirik.json gamedata/tebaktebakan.json gamedata/tebakkabupaten.json gamedata/tebakkimia.json gamedata/asahotak.json gamedata/siapakahaku.json gamedata/susunkata.json gamedata/tekateki.json
 var gameBankFS embed.FS

@@ -30,8 +30,7 @@ func (b *bot) debitBet(ctx context.Context, evt *events.Message, chat types.JID,
 }
 
 // replyBetResult mengembalikan payout ke dompet, mencatat kemenangan kas bot,
-// lalu membalas dengan saldo terbaru.
-// outcome hanya "win"/"loss" untuk statistik; kosong atau "push" tidak dihitung.
+// lalu membalas dengan saldo terbaru; outcome "win"/"loss" untuk statistik.
 func (b *bot) replyBetResult(ctx context.Context, chat types.JID, evt *events.Message, info types.MessageInfo, text string, payout, houseWin int64, outcome string) error {
 	switch outcome {
 	case "win":

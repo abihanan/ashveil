@@ -100,8 +100,7 @@ func New(apiKey, model string) *Client {
 }
 
 // Config adalah seluruh konfigurasi AI yang diserahkan pemanggil sekaligus.
-// Penerapan lewat Configure menggantikan nilai sebelumnya; field kosong
-// mengosongkan konfigurasi yang bersangkutan.
+// Configure menggantinya utuh; field kosong mengosongkan bagian itu.
 type Config struct {
 	Menu          string            // teks daftar perintah untuk tool lihat_menu
 	MenuSummary   string            // ringkasan menu yang selalu ikut di prompt
