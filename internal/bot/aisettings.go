@@ -37,6 +37,7 @@ type aiSettings struct {
 	settings        db.SettingsStore
 	profiles        db.ProfileStore
 	searcher        search.Searcher
+	reader          search.PageReader
 	personalityFile string // kosong = personalities.md di folder kerja
 }
 
@@ -431,6 +432,7 @@ func (s *aiSettings) buildConfig(menu, menuSummary string) ai.Config {
 		OpenRouterKey: s.cfg.OpenRouterAPIKey,
 		DefaultName:   s.defaultAIName(),
 		Searcher:      s.searcher,
+		Reader:        s.reader,
 	}
 }
 

@@ -18,4 +18,5 @@ func attachStore(b *bot, store *db.DB) {
 	b.missions = store
 	b.shop = store
 	b.suggestions = store
+	b.moderation = store
 }

@@ -139,6 +139,20 @@ CREATE TABLE IF NOT EXISTS suggestions (
 	created_at INTEGER NOT NULL,
 	delivered_at INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS user_sanctions (
+	user_id TEXT PRIMARY KEY,
+	kind TEXT NOT NULL,
+	reason TEXT NOT NULL DEFAULT '',
+	until INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_warnings (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id TEXT NOT NULL,
+	reason TEXT NOT NULL DEFAULT '',
+	created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_user_warnings_user ON user_warnings(user_id);
 `
 
 func Open(path string) (*DB, error) {
@@ -182,4 +196,5 @@ var (
 	_ MissionStore    = (*DB)(nil)
 	_ ShopStore       = (*DB)(nil)
 	_ SuggestionStore = (*DB)(nil)
+	_ ModerationStore = (*DB)(nil)
 )

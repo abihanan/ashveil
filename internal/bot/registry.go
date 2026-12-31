@@ -207,8 +207,8 @@ var commandRegistry = []cmdEntry{
 		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "family100") },
 	},
 	{
-		Info:    commands.CommandInfo{Name: "kuis", Aliases: []string{"trivia"}, Category: "Game", Usage: ".kuis [mudah|sedang|sulit|A-D]", Help: "kuis pilihan ganda per bank soal level.", Main: true},
-		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "kuis") },
+		Info:    commands.CommandInfo{Name: "kuis", Aliases: []string{"trivia"}, Category: "Game", Usage: ".kuis [mudah|sedang|sulit|A-D]", Help: "kuis pilihan ganda per level; di grup jadi kuis bersama (lobby .kuis join, .kuis start, siapa cepat jawab, hadiah per level).", Main: true},
+		Handler: (*bot).handleKuis,
 	},
 	{
 		Info:    commands.CommandInfo{Name: "caklontong", Aliases: []string{"lontong"}, Category: "Game", Usage: ".caklontong [mudah|sedang|sulit|jawaban]", Help: "tebak-tebakan caklontong; level mengatur kesempatan (5/3/1)."},
@@ -267,8 +267,8 @@ var commandRegistry = []cmdEntry{
 		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "tebakkabupaten") },
 	},
 	{
-		Info:    commands.CommandInfo{Name: "tictactoe", Aliases: []string{"ttt", "ttc"}, Category: "Game", Usage: ".tictactoe [mudah|sedang|sulit|1-9]", Help: "tic-tac-toe melawan bot per level (sulit = minimax tak terkalahkan).", Main: true},
-		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "tictactoe") },
+		Info:    commands.CommandInfo{Name: "tictactoe", Aliases: []string{"ttt", "ttc"}, Category: "Game", Usage: ".tictactoe [mudah|sedang|sulit|1-9] / .tictactoe @lawan [taruhan]", Help: "tic-tac-toe melawan bot per level; di grup bisa duel lawan member (tag/reply, lawan ketik .ttt terima atau .ttt tolak, boleh taruhan).", Main: true},
+		Handler: (*bot).handleTicTacToe,
 	},
 	{
 		Info:    commands.CommandInfo{Name: "suit", Category: "Game", Usage: ".suit batu|gunting|kertas", Help: "suit melawan bot.", Main: true},
@@ -461,6 +461,42 @@ var commandRegistry = []cmdEntry{
 	{
 		Info:    commands.CommandInfo{Name: "setsaweria", Aliases: []string{"setdonasi"}, Category: "Owner", Usage: ".setsaweria <link|username|reset>", Help: "atur link donasi Saweria (khusus owner)."},
 		Handler: (*bot).handleSetSaweria,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "ban", Category: "Owner", Usage: ".ban @member [alasan] | reply | 628xxxx", Help: "ban pengguna dari bot secara permanen (khusus owner).", Main: true},
+		Handler: (*bot).handleBan,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "unban", Category: "Owner", Usage: ".unban @member | reply | 628xxxx", Help: "cabut ban pengguna (khusus owner)."},
+		Handler: (*bot).handleUnban,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "timeout", Aliases: []string{"tmo"}, Category: "Owner", Usage: ".timeout @member <durasi> [alasan]", Help: "timeout pengguna sementara (30s/10m/2h/7d, maks. 30 hari; khusus owner).", Main: true},
+		Handler: (*bot).handleTimeout,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "untimeout", Aliases: []string{"unto", "untmo"}, Category: "Owner", Usage: ".untimeout @member | reply | 628xxxx", Help: "cabut timeout pengguna (khusus owner)."},
+		Handler: (*bot).handleUntimeout,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "warn", Aliases: []string{"peringatkan"}, Category: "Owner", Usage: ".warn @member [alasan] | reply | 628xxxx", Help: "beri peringatan ke pengguna (khusus owner)."},
+		Handler: (*bot).handleWarn,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "unwarn", Aliases: []string{"hapuswarn"}, Category: "Owner", Usage: ".unwarn @member | reply | 628xxxx", Help: "hapus semua peringatan pengguna (khusus owner)."},
+		Handler: (*bot).handleUnwarn,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "warns", Aliases: []string{"warnings"}, Category: "Owner", Usage: ".warns @member | reply | 628xxxx", Help: "lihat peringatan pengguna (khusus owner)."},
+		Handler: (*bot).handleWarns,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "listsanction", Aliases: []string{"daftarban", "listban"}, Category: "Owner", Usage: ".listsanction", Help: "lihat daftar user yang dibanned atau di-timeout (khusus owner).", Main: true},
+		Handler: (*bot).handleListSanction,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "cekuser", Aliases: []string{"userinfo"}, Category: "Owner", Usage: ".cekuser @member | reply | 628xxxx", Help: "lihat status sanksi dan jumlah peringatan pengguna (khusus owner).", Main: true},
+		Handler: (*bot).handleCheckUser,
 	},
 }
 

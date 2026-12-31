@@ -54,6 +54,7 @@ type bot struct {
 	missions    db.MissionStore
 	shop        db.ShopStore
 	suggestions db.SuggestionStore
+	moderation  db.ModerationStore
 	ai          *ai.Client
 	aiSettings  *aiSettings
 	searcher    search.Searcher
@@ -158,12 +159,14 @@ func Run() error {
 	client := whatsmeow.NewClient(device, nil)
 	aiClient := ai.New(cfg.GeminiAPIKey, cfg.GeminiModel)
 	var searcher search.Searcher
+	var reader search.PageReader
 	if cfg.SearxURL != "" {
 		s, err := search.NewSearxNG(cfg.SearxURL)
 		if err != nil {
 			fmt.Println("[warn] SEARXNG_URL tidak valid, pencarian web dimatikan")
 		} else {
 			searcher = s
+			reader = search.NewReadabilityReader()
 			fmt.Println("[info] pencarian web SearxNG aktif")
 		}
 	}
@@ -186,6 +189,7 @@ func Run() error {
 	attachStore(b, store)
 	b.aiSettings = newAISettings(cfg, b.settings, b.profiles)
 	b.aiSettings.searcher = searcher
+	b.aiSettings.reader = reader
 	b.aiSettings.ensureDefaultPersonas()
 	b.aiSettings.apply(aiClient, commands.MenuText(commandInfos(), "lengkap"), commands.MenuText(commandInfos()))
 	switch n := len(b.aiSettings.loadPersonalityMarkdown()); {
@@ -420,8 +424,16 @@ func (b *bot) processMessage(evt *events.Message) error {
 		}
 		return nil
 	}
+	if s, blocked := b.activeSanctionForSender(info); blocked && !b.isOwner(info) {
+		fmt.Printf("[info] diabaikan: pengirim %s chat=%s %s\n",
+			sanctionLabel(s.Kind), chatKind(isGroup, chat), senderInfo(info))
+		return nil
+	}
 
 	if cmd != "" {
+		if isAICommand(cmd) && b.gameAILocked(chat, info, isGroup) {
+			return b.replyText(ctx, chat, evt, "Game masih berjalan. AI dinonaktifkan sementara sampai game selesai.")
+		}
 		if cmd != "afk" {
 			b.clearAFKIfSet(ctx, evt, chat, info)
 		}
@@ -444,6 +456,12 @@ func (b *bot) processMessage(evt *events.Message) error {
 
 	key := historyKey(info)
 	if b.groupCategoryOn(chat, isGroup, "game") {
+		if isGroup {
+			chatKey := chat.ToNonAD().String()
+			if res := b.games.AnswerKuisGroup(chatKey, walletID(info), playerName(info), text); res.Handled {
+				return b.replyGroupKuisResult(ctx, chat, evt, res)
+			}
+		}
 		reward := b.games.Reward(key)
 		reply, handled, done, won := b.games.Answer(key, text)
 		if handled {
@@ -454,6 +472,9 @@ func (b *bot) processMessage(evt *events.Message) error {
 		if handled, err := b.trySendMediaName(ctx, evt, chat, text); handled {
 			return err
 		}
+	}
+	if b.gameAILocked(chat, info, isGroup) {
+		return nil
 	}
 	if !b.aiChatAllowed(chat, isGroup) {
 		return nil

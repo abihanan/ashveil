@@ -266,6 +266,21 @@ func (g *GameManager) getLocked(key string) gameState {
 	return s
 }
 
+// ChatHasActive true kalau chat masih punya game solo berjalan milik siapa pun;
+// dipakai supaya member lain tidak bisa menanyakan jawaban ke AI.
+func (g *GameManager) ChatHasActive(chatKey string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.cleanupLocked()
+	prefix := chatKey + "|"
+	for k := range g.states {
+		if strings.HasPrefix(k, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // Active true kalau pemain punya game berjalan.
 func (g *GameManager) Active(key string) bool {
 	g.mu.Lock()
@@ -1016,8 +1031,7 @@ var kuisBankHard = []kuisEntry{
 	{"Penemu bola lampu pijar yang dipatenkan?", []string{"Thomas Edison", "Nikola Tesla", "Alexander Graham Bell", "Guglielmo Marconi"}, 0},
 }
 
-// StartKuisDiff memulai kuis dengan bank soal per level.
-func (g *GameManager) StartKuisDiff(key string, diff Difficulty, stake int64) string {
+func kuisQuestionFor(rng *rand.Rand, diff Difficulty) (question string, options []string, answer int) {
 	bank := kuisBank
 	switch diff {
 	case DifficultyMudah:
@@ -1025,26 +1039,31 @@ func (g *GameManager) StartKuisDiff(key string, diff Difficulty, stake int64) st
 	case DifficultySulit:
 		bank = kuisBankHard
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.cleanupLocked()
-	e := bank[g.rng.Intn(len(bank))]
-	order := g.rng.Perm(len(e.options))
-	options := make([]string, len(e.options))
-	answer := 0
+	e := bank[rng.Intn(len(bank))]
+	order := rng.Perm(len(e.options))
+	options = make([]string, len(e.options))
 	for i, idx := range order {
 		options[i] = e.options[idx]
 		if idx == e.answer {
 			answer = i
 		}
 	}
+	return e.question, options, answer
+}
+
+// StartKuisDiff memulai kuis dengan bank soal per level.
+func (g *GameManager) StartKuisDiff(key string, diff Difficulty, stake int64) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.cleanupLocked()
+	question, options, answer := kuisQuestionFor(g.rng, diff)
 	g.states[key] = &kuisState{options: options, answer: answer, upd: g.now()}
 	g.rewards[key] = gamePayout(diff, stake)
 	var sb strings.Builder
 	if diff == DifficultySedang {
-		sb.WriteString("❓ Kuis: " + e.question + "\n")
+		sb.WriteString("❓ Kuis: " + question + "\n")
 	} else {
-		sb.WriteString(fmt.Sprintf("❓ Kuis (%s): %s\n", diff, e.question))
+		sb.WriteString(fmt.Sprintf("❓ Kuis (%s): %s\n", diff, question))
 	}
 	for i, opt := range options {
 		fmt.Fprintf(&sb, "%c. %s\n", rune('A'+i), opt)
@@ -1053,22 +1072,26 @@ func (g *GameManager) StartKuisDiff(key string, diff Difficulty, stake int64) st
 	return sb.String()
 }
 
-func kuisIndex(s *kuisState, text string) (int, bool) {
+func kuisOptionIndex(options []string, text string) (int, bool) {
 	t := strings.ToUpper(strings.TrimSpace(text))
 	if len(t) == 1 {
-		if t[0] >= 'A' && t[0] <= 'Z' && int(t[0]-'A') < len(s.options) {
+		if t[0] >= 'A' && t[0] <= 'Z' && int(t[0]-'A') < len(options) {
 			return int(t[0] - 'A'), true
 		}
-		if t[0] >= '1' && t[0] <= '9' && int(t[0]-'1') < len(s.options) {
+		if t[0] >= '1' && t[0] <= '9' && int(t[0]-'1') < len(options) {
 			return int(t[0] - '1'), true
 		}
 	}
-	for i, opt := range s.options {
+	for i, opt := range options {
 		if normalizeGuess(opt) == normalizeGuess(text) {
 			return i, true
 		}
 	}
 	return 0, false
+}
+
+func kuisIndex(s *kuisState, text string) (int, bool) {
+	return kuisOptionIndex(s.options, text)
 }
 
 func (g *GameManager) AnswerKuis(key, answer string) (string, bool, bool) {

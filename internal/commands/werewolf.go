@@ -404,6 +404,15 @@ func (m *WerewolfManager) Cancel(chat, actorID string) (string, bool) {
 	return "Game werewolf dibatalkan.", true
 }
 
+// Active true kalau chat masih punya game werewolf yang belum selesai.
+func (m *WerewolfManager) Active(chat string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cleanupLocked()
+	g, ok := m.games[chat]
+	return ok && g.Phase != WWPhaseEnded
+}
+
 // Status menampilkan keadaan game di chat.
 func (m *WerewolfManager) Status(chat string) (string, bool) {
 	m.mu.Lock()
