@@ -11,12 +11,21 @@ type Wallet struct {
 	Coins  int64
 }
 
+// DailyResult adalah hasil klaim harian: hadiah, streak, dan saldo terbaru.
+type DailyResult struct {
+	Claimed bool
+	Coins   int64
+	Streak  int64
+	Reward  int64
+	Reset   bool
+}
+
 // WalletStore adalah semua operasi dompet koin pengguna dan kas bot (bot_pool).
 type WalletStore interface {
 	Wallet(userID string) (int64, error)
 	AddCoins(userID string, amount int64) error
 	DebitCoins(userID string, amount int64) error
-	DailyClaim(userID, date string, amount int64) (bool, int64, error)
+	DailyClaim(userID, date string, base, bonus, maxBonusDays int64) (DailyResult, error)
 	TransferCoins(from, to string, amount int64) error
 	TopWallets(limit int) ([]Wallet, error)
 	WalletRank(userID string) (rank, total int, err error)
@@ -62,39 +71,68 @@ func (db *DB) DebitCoins(userID string, amount int64) error {
 	return nil
 }
 
-// DailyClaim memberi koin sekali per tanggal (YYYY-MM-DD). Mengembalikan
-// apakah berhasil diklaim dan saldo terbaru.
-func (db *DB) DailyClaim(userID, date string, amount int64) (bool, int64, error) {
-	if amount <= 0 {
-		return false, 0, ErrInvalidAmount
+func previousDate(date string) string {
+	t, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return ""
+	}
+	return t.AddDate(0, 0, -1).Format("2006-01-02")
+}
+
+// DailyClaim memberi koin sekali per tanggal (YYYY-MM-DD) dengan bonus streak
+// beruntun: klaim di hari berikutnya menambah streak, bolos satu hari mereset.
+func (db *DB) DailyClaim(userID, date string, base, bonus, maxBonusDays int64) (DailyResult, error) {
+	if base <= 0 || bonus < 0 || maxBonusDays < 0 {
+		return DailyResult{}, ErrInvalidAmount
 	}
 	tx, err := db.sql.Begin()
 	if err != nil {
-		return false, 0, err
+		return DailyResult{}, err
 	}
 	defer tx.Rollback()
 
-	var coins int64
+	var coins, streak int64
 	var lastDaily string
-	err = tx.QueryRow(`SELECT coins, last_daily FROM wallets WHERE user_id = ?`, userID).Scan(&coins, &lastDaily)
+	err = tx.QueryRow(`SELECT coins, last_daily, daily_streak FROM wallets WHERE user_id = ?`, userID).Scan(&coins, &lastDaily, &streak)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, 0, err
+		return DailyResult{}, err
 	}
 	if lastDaily == date {
-		return false, coins, nil
+		if streak < 1 {
+			streak = 1
+		}
+		return DailyResult{Coins: coins, Streak: streak}, nil
 	}
-	coins += amount
-	if _, err := tx.Exec(`INSERT INTO wallets (user_id, coins, last_daily) VALUES (?, ?, ?)
-		ON CONFLICT(user_id) DO UPDATE SET coins = excluded.coins, last_daily = excluded.last_daily`, userID, coins, date); err != nil {
-		return false, 0, err
+	newStreak := int64(1)
+	reset := false
+	if lastDaily != "" {
+		if lastDaily == previousDate(date) {
+			if streak < 1 {
+				streak = 1
+			}
+			newStreak = streak + 1
+		} else {
+			reset = true
+		}
 	}
-	if err := recordLedgerTx(tx, userID, "daily", amount, time.Now().UnixMilli()); err != nil {
-		return false, 0, err
+	steps := newStreak - 1
+	if steps > maxBonusDays {
+		steps = maxBonusDays
+	}
+	reward := base + bonus*steps
+	coins += reward
+	if _, err := tx.Exec(`INSERT INTO wallets (user_id, coins, last_daily, daily_streak) VALUES (?, ?, ?, ?)
+		ON CONFLICT(user_id) DO UPDATE SET coins = excluded.coins, last_daily = excluded.last_daily, daily_streak = excluded.daily_streak`,
+		userID, coins, date, newStreak); err != nil {
+		return DailyResult{}, err
+	}
+	if err := recordLedgerTx(tx, userID, "daily", reward, time.Now().UnixMilli()); err != nil {
+		return DailyResult{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return false, 0, err
+		return DailyResult{}, err
 	}
-	return true, coins, nil
+	return DailyResult{Claimed: true, Coins: coins, Streak: newStreak, Reward: reward, Reset: reset}, nil
 }
 
 // TransferCoins memindahkan koin secara atomik; gagal kalau saldo kurang.

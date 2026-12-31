@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS wallets (
 	user_id TEXT PRIMARY KEY,
 	coins INTEGER NOT NULL DEFAULT 0,
-	last_daily TEXT NOT NULL DEFAULT ''
+	last_daily TEXT NOT NULL DEFAULT '',
+	daily_streak INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS user_stats (
 	user_id TEXT PRIMARY KEY,
@@ -189,6 +190,7 @@ func Open(path string) (*DB, error) {
 		`ALTER TABLE loans ADD COLUMN penalty_days INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE loans ADD COLUMN last_reminded_at INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE loans ADD COLUMN chat_jid TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE wallets ADD COLUMN daily_streak INTEGER NOT NULL DEFAULT 0`,
 	} {
 		// Abaikan error jika kolom sudah ada pada database lama.
 		_, _ = d.Exec(stmt)

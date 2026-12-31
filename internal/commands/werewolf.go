@@ -9,9 +9,10 @@ import (
 )
 
 const (
-	WWMinPlayers = 3
-	WWMaxPlayers = 20
-	wwGameTTL    = 30 * time.Minute
+	WWMinPlayers    = 3
+	WWMaxPlayers    = 20
+	wwGameTTL       = 30 * time.Minute
+	maxWerewolfGame = 200
 )
 
 type WWPhase string
@@ -74,12 +75,31 @@ func NewWerewolfManager() *WerewolfManager {
 	}
 }
 
+func (m *WerewolfManager) Cleanup() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cleanupLocked()
+}
+
 func (m *WerewolfManager) cleanupLocked() {
 	now := m.now()
 	for k, g := range m.games {
 		if now.Sub(g.upd) > wwGameTTL {
 			delete(m.games, k)
 		}
+	}
+	for len(m.games) > maxWerewolfGame {
+		var oldestKey string
+		var oldest time.Time
+		for k, g := range m.games {
+			if oldestKey == "" || g.upd.Before(oldest) {
+				oldestKey, oldest = k, g.upd
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(m.games, oldestKey)
 	}
 }
 

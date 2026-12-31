@@ -20,6 +20,7 @@ const (
 
 	LoanOTPTTL         = 2 * time.Minute
 	MaxLoanOTPAttempts = 3
+	maxPendingLoans    = 500
 )
 
 type PendingLoan struct {
@@ -48,12 +49,31 @@ func NewLoanVerifyManager() *LoanVerifyManager {
 	}
 }
 
+func (m *LoanVerifyManager) Cleanup() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cleanupLocked()
+}
+
 func (m *LoanVerifyManager) cleanupLocked() {
 	now := m.now()
 	for k, p := range m.pending {
 		if now.After(p.ExpiresAt) {
 			delete(m.pending, k)
 		}
+	}
+	for len(m.pending) > maxPendingLoans {
+		var oldestKey string
+		var oldest time.Time
+		for k, p := range m.pending {
+			if oldestKey == "" || p.ExpiresAt.Before(oldest) {
+				oldestKey, oldest = k, p.ExpiresAt
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(m.pending, oldestKey)
 	}
 }
 

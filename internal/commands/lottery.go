@@ -12,6 +12,7 @@ const (
 	LotteryFeePercent = 5
 	LotteryTTL        = 30 * time.Minute
 	MaxTicketsPerBuy  = 10
+	maxLotteryRooms   = 200
 )
 
 type lotteryEntry struct {
@@ -50,12 +51,31 @@ func NewLotteryManager() *LotteryManager {
 	}
 }
 
+func (m *LotteryManager) Cleanup() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cleanupLocked()
+}
+
 func (m *LotteryManager) cleanupLocked() {
 	now := m.now()
 	for k, r := range m.rooms {
 		if now.Sub(r.UpdatedAt) > LotteryTTL {
 			delete(m.rooms, k)
 		}
+	}
+	for len(m.rooms) > maxLotteryRooms {
+		var oldestKey string
+		var oldest time.Time
+		for k, r := range m.rooms {
+			if oldestKey == "" || r.UpdatedAt.Before(oldest) {
+				oldestKey, oldest = k, r.UpdatedAt
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(m.rooms, oldestKey)
 	}
 }
 

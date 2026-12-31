@@ -230,6 +230,13 @@ func NewGameManager() *GameManager {
 	}
 }
 
+// Cleanup membuang state game yang kedaluwarsa tanpa menunggu perintah baru.
+func (g *GameManager) Cleanup() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.cleanupLocked()
+}
+
 func (g *GameManager) cleanupLocked() {
 	if g.rewards == nil {
 		g.rewards = map[string]int64{}
@@ -239,6 +246,19 @@ func (g *GameManager) cleanupLocked() {
 		if now.Sub(s.updatedAt()) > gameTTL {
 			delete(g.states, k)
 		}
+	}
+	for len(g.states) > maxGameStates {
+		var oldestKey string
+		var oldest time.Time
+		for k, s := range g.states {
+			if oldestKey == "" || s.updatedAt().Before(oldest) {
+				oldestKey, oldest = k, s.updatedAt()
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(g.states, oldestKey)
 	}
 	for k := range g.rewards {
 		if _, ok := g.states[k]; !ok {
@@ -253,18 +273,6 @@ func (g *GameManager) cleanupLocked() {
 	for k := range g.active {
 		if _, ok := g.states[k]; !ok {
 			delete(g.active, k)
-		}
-	}
-	if len(g.states) >= maxGameStates {
-		var oldestKey string
-		var oldest time.Time
-		for k, s := range g.states {
-			if oldestKey == "" || s.updatedAt().Before(oldest) {
-				oldestKey, oldest = k, s.updatedAt()
-			}
-		}
-		if oldestKey != "" {
-			delete(g.states, oldestKey)
 		}
 	}
 }

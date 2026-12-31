@@ -71,6 +71,10 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleRuntime,
 	},
 	{
+		Info:    commands.CommandInfo{Name: "changelog", Aliases: []string{"update", "riwayat"}, Category: "AI & Info", Usage: ".changelog [jumlah]", Help: "ringkasan update terbaru dari commit git (default 10, maks. 20).", Main: true},
+		Handler: (*bot).handleChangelog,
+	},
+	{
 		Info:    commands.CommandInfo{Name: "owner", Category: "AI & Info", Usage: ".owner", Help: "kirim kontak pemilik bot.", Main: true},
 		Handler: (*bot).handleOwnerContact,
 	},
@@ -115,7 +119,7 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleSaldo,
 	},
 	{
-		Info:    commands.CommandInfo{Name: "daily", Category: "Ekonomi", Usage: ".daily", Help: "klaim koin harian (sekali sehari WIB).", Main: true},
+		Info:    commands.CommandInfo{Name: "daily", Category: "Ekonomi", Usage: ".daily", Help: "klaim koin harian (sekali sehari WIB); hadiah 75 koin + bonus streak 5 koin/hari sampai +30, reset kalau bolos.", Main: true},
 		Handler: (*bot).handleDaily,
 	},
 	{
@@ -534,7 +538,7 @@ func (b *bot) handlePing(r *cmdRequest) error {
 }
 
 func (b *bot) handleMenu(r *cmdRequest) error {
-	return b.replyText(r.ctx, r.chat, r.evt, commands.MenuText(commandInfos(), r.args))
+	return b.replyText(r.ctx, r.chat, r.evt, b.menuText(r.args))
 }
 
 func (b *bot) handleReset(r *cmdRequest) error {

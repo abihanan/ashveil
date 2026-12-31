@@ -35,13 +35,25 @@ var MenuCategories = []MenuCategory{
 
 // MenuText menampilkan menu ringkas; MenuText("lengkap") menampilkan semua perintah.
 func MenuText(list []CommandInfo, args ...string) string {
+	return MenuTextVersion(list, "", args...)
+}
+
+// MenuTextVersion menampilkan menu dengan baris versi build kalau versi diisi.
+func MenuTextVersion(list []CommandInfo, version string, args ...string) string {
 	if len(args) > 0 {
 		switch strings.ToLower(strings.TrimSpace(args[0])) {
 		case "lengkap", "full", "all", "semua":
-			return fullMenuText(list)
+			return fullMenuText(list, version)
 		}
 	}
-	return simpleMenuText(list)
+	return simpleMenuText(list, version)
+}
+
+func menuVersionLine(version string) string {
+	if strings.TrimSpace(version) == "" {
+		return ""
+	}
+	return "Versi: " + strings.TrimSpace(version) + "\n"
 }
 
 func menuToken(c CommandInfo) string {
@@ -51,9 +63,10 @@ func menuToken(c CommandInfo) string {
 	return "." + c.Name
 }
 
-func simpleMenuText(list []CommandInfo) string {
+func simpleMenuText(list []CommandInfo, version string) string {
 	var b strings.Builder
 	b.WriteString("🤖 *Ashveil*\n")
+	b.WriteString(menuVersionLine(version))
 	for _, cat := range MenuCategories {
 		var tokens []string
 		for _, c := range list {
@@ -73,9 +86,10 @@ func simpleMenuText(list []CommandInfo) string {
 	return b.String()
 }
 
-func fullMenuText(list []CommandInfo) string {
+func fullMenuText(list []CommandInfo, version string) string {
 	var b strings.Builder
 	b.WriteString("Semua perintah (.help <perintah> untuk cara pakai & alias):\n")
+	b.WriteString(menuVersionLine(version))
 	for _, cat := range MenuCategories {
 		var tokens []string
 		for _, c := range list {

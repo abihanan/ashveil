@@ -6,10 +6,12 @@ import (
 	"ashveil/internal/guard"
 )
 
+const maxPresenceEntries = 5000
+
 func (b *bot) updatePresence(evt *events.Presence) {
 	b.presenceMu.Lock()
 	defer b.presenceMu.Unlock()
-	if b.presence == nil {
+	if b.presence == nil || len(b.presence) >= maxPresenceEntries {
 		b.presence = map[string]bool{}
 	}
 	online := !evt.Unavailable

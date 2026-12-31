@@ -18,6 +18,8 @@ import (
 
 const (
 	dailyReward            int64 = 75
+	dailyStreakBonus       int64 = 5
+	dailyStreakMaxBonusDay int64 = 6 // hari ke-7 dst. dapat bonus penuh +30
 	dailyFreeGameRewardCap int64 = 50
 )
 
@@ -32,19 +34,26 @@ func (b *bot) handleSaldo(r *cmdRequest) error {
 
 func (b *bot) handleDaily(r *cmdRequest) error {
 	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
-	ok, coins, err := b.wallet.DailyClaim(walletID(info), commands.DateWIB(time.Now()), dailyReward)
+	res, err := b.wallet.DailyClaim(walletID(info), commands.DateWIB(time.Now()), dailyReward, dailyStreakBonus, dailyStreakMaxBonusDay)
 	if err != nil {
 		return err
 	}
-	if !ok {
-		return b.replyText(ctx, chat, evt, fmt.Sprintf("Kamu sudah klaim daily hari ini (WIB). Saldo: %d koin", coins))
+	if !res.Claimed {
+		return b.replyText(ctx, chat, evt, fmt.Sprintf("Kamu sudah klaim daily hari ini (WIB). Streak: %d hari. Saldo: %d koin", res.Streak, res.Coins))
 	}
 	b.recordMission(walletID(info), "daily")
-	note := b.autoCollectNotice(walletID(info), dailyReward)
+	note := b.autoCollectNotice(walletID(info), res.Reward)
 	if note != "" {
-		coins, _ = b.wallet.Wallet(walletID(info))
+		res.Coins, _ = b.wallet.Wallet(walletID(info))
 	}
-	return b.replyText(ctx, chat, evt, fmt.Sprintf("Daily +%d koin!%s\nSaldo sekarang: %d koin", dailyReward, note, coins))
+	streakLine := fmt.Sprintf("Streak: %d hari", res.Streak)
+	if bonus := res.Reward - dailyReward; bonus > 0 {
+		streakLine += fmt.Sprintf(" (bonus +%d)", bonus)
+	}
+	if res.Reset {
+		streakLine += "\nStreak sebelumnya terputus, mulai dari 1 lagi."
+	}
+	return b.replyText(ctx, chat, evt, fmt.Sprintf("Daily +%d koin!%s\n%s\nSaldo sekarang: %d koin", res.Reward, note, streakLine, res.Coins))
 }
 
 func (b *bot) resolveTargetWallet(ctx context.Context, chat types.JID, isGroup bool, raw string) string {

@@ -90,6 +90,10 @@ type bot struct {
 	stopCh           chan struct{}
 	stopMu           sync.Mutex
 	restartRequested bool
+
+	handlerMu sync.Mutex
+	handlers  sync.WaitGroup
+	stopping  bool
 }
 
 func (b *bot) requestStop(restart bool) {
@@ -105,13 +109,18 @@ func (b *bot) takeRestart() bool {
 	return b.restartRequested
 }
 
+// menuText merender menu dengan informasi versi build.
+func (b *bot) menuText(args ...string) string {
+	return commands.MenuTextVersion(commandInfos(), buildVersion(), args...)
+}
+
 // refreshAIClient menyusun ulang konfigurasi AI dari setting terbaru dan
 // menerapkannya ke client dalam satu panggilan.
 func (b *bot) refreshAIClient() {
 	if b.aiSettings == nil || b.ai == nil {
 		return
 	}
-	b.aiSettings.apply(b.ai, commands.MenuText(commandInfos(), "lengkap"), commands.MenuText(commandInfos()))
+	b.aiSettings.apply(b.ai, b.menuText("lengkap"), b.menuText())
 }
 
 // aiChatAllowed menggabungkan saklar owner (aiSettings) dan pengaturan grup "ai".
@@ -139,7 +148,12 @@ func Run() error {
 	if err != nil {
 		return fmt.Errorf("membuka database: %w", err)
 	}
-	defer store.Close()
+	storeClosed := false
+	defer func() {
+		if !storeClosed {
+			_ = store.Close()
+		}
+	}()
 	mode, _ := store.GetSetting(settingMode)
 	if mode == "" {
 		mode = "public"
@@ -151,7 +165,12 @@ func Run() error {
 	if err != nil {
 		return fmt.Errorf("membuka sesi WhatsApp: %w", err)
 	}
-	defer container.Close()
+	containerClosed := false
+	defer func() {
+		if !containerClosed {
+			_ = container.Close()
+		}
+	}()
 	device, err := container.GetFirstDevice(ctx)
 	if err != nil {
 		return fmt.Errorf("membaca sesi WhatsApp: %w", err)
@@ -192,7 +211,7 @@ func Run() error {
 	b.aiSettings.searcher = searcher
 	b.aiSettings.reader = reader
 	b.aiSettings.ensureDefaultPersonas()
-	b.aiSettings.apply(aiClient, commands.MenuText(commandInfos(), "lengkap"), commands.MenuText(commandInfos()))
+	b.aiSettings.apply(aiClient, b.menuText("lengkap"), b.menuText())
 	switch n := len(b.aiSettings.loadPersonalityMarkdown()); {
 	case n > 0:
 		fmt.Printf("[info] kepribadian dari %s dimuat untuk %d nama AI\n", b.aiSettings.personalityPath(), n)
@@ -222,11 +241,44 @@ func Run() error {
 		return fmt.Errorf("terhubung ke WhatsApp: %w", err)
 	}
 
-	go b.reminderLoop(runCtx)
+	reminderDone := make(chan struct{})
+	go func() {
+		defer close(reminderDone)
+		b.reminderLoop(runCtx)
+	}()
 
 	<-runCtx.Done()
 	fmt.Println("Menghentikan bot...")
+	b.handlerMu.Lock()
+	b.stopping = true
+	b.handlerMu.Unlock()
 	client.Disconnect()
+
+	select {
+	case <-reminderDone:
+	case <-time.After(2 * time.Second):
+		fmt.Println("[warn] loop pengingat belum selesai saat berhenti")
+	}
+	waitDone := make(chan struct{})
+	go func() {
+		b.handlers.Wait()
+		close(waitDone)
+	}()
+	select {
+	case <-waitDone:
+	case <-time.After(5 * time.Second):
+		fmt.Println("[warn] masih ada pesan yang diproses saat berhenti")
+	}
+	b.cleanupState(time.Now())
+	if err := container.Close(); err != nil {
+		fmt.Println("[error] menutup sesi WhatsApp:", err)
+	}
+	containerClosed = true
+	if err := store.Close(); err != nil {
+		fmt.Println("[error] menutup database:", err)
+	}
+	storeClosed = true
+	fmt.Println("[info] bot berhenti dengan rapi")
 	if b.takeRestart() {
 		if err := startRestartedProcess(); err != nil {
 			fmt.Println("[error] restart:", err)
@@ -266,7 +318,17 @@ func (b *bot) pair() bool {
 func (b *bot) handleEvent(evt any) {
 	switch v := evt.(type) {
 	case *events.Message:
-		go b.handleMessage(v)
+		b.handlerMu.Lock()
+		if b.stopping {
+			b.handlerMu.Unlock()
+			return
+		}
+		b.handlers.Add(1)
+		b.handlerMu.Unlock()
+		go func() {
+			defer b.handlers.Done()
+			b.handleMessage(v)
+		}()
 	case *events.Presence:
 		b.updatePresence(v)
 	case *events.Connected:
@@ -289,9 +351,7 @@ func (b *bot) reminderLoop(ctx context.Context) {
 		case <-ticker.C:
 			b.flushReminders()
 			b.flushSuggestions()
-			b.stickerMu.Lock()
-			b.cleanupStickerPendingLocked(time.Now())
-			b.stickerMu.Unlock()
+			b.cleanupState(time.Now())
 		}
 	}
 }
@@ -545,7 +605,7 @@ func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types
 func (b *bot) handleHelp(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if strings.TrimSpace(args) == "" {
-		return b.replyText(ctx, chat, evt, commands.MenuText(commandInfos()))
+		return b.replyText(ctx, chat, evt, b.menuText())
 	}
 	if help, ok := commands.HelpText(commandInfos(), args); ok {
 		return b.replyText(ctx, chat, evt, help)
