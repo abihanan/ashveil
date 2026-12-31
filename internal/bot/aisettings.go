@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -25,7 +26,9 @@ const (
 	maxAINameRunes        = 20
 	maxAIPersonalityRunes = 300
 
-	personalityFilePath     = "personalities.md"
+	personalityDirPath      = "personalities"
+	personalityLegacyPath   = "personalities.md"
+	personalityFileExt      = ".md"
 	maxFilePersonalityRunes = 12000
 	personalityDisplayRunes = 300
 )
@@ -33,12 +36,13 @@ const (
 // aiSettings adalah satu-satunya modul untuk setting AI, nama AI, kepribadian,
 // profiles, dan menyerahkan konfigurasi lengkap ke ai.Client lewat Configure.
 type aiSettings struct {
-	cfg             config.Config
-	settings        db.SettingsStore
-	profiles        db.ProfileStore
-	searcher        search.Searcher
-	reader          search.PageReader
-	personalityFile string // kosong = personalities.md di folder kerja
+	cfg            config.Config
+	settings       db.SettingsStore
+	profiles       db.ProfileStore
+	searcher       search.Searcher
+	reader         search.PageReader
+	personalityDir string // kosong = folder personalities di folder kerja/binary
+	legacyPersona  string // kosong = personalities.md di folder kerja/binary
 }
 
 func newAISettings(cfg config.Config, settings db.SettingsStore, profiles db.ProfileStore) *aiSettings {
@@ -218,21 +222,132 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-func (s *aiSettings) personalityPath() string {
-	if s != nil && s.personalityFile != "" {
-		return s.personalityFile
+func dirExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// personalityDirPath mencari folder personalities di folder kerja lalu di
+// samping binary, supaya systemd dengan working directory lain tetap menemukannya.
+func (s *aiSettings) personalityDirPath() string {
+	if s != nil && s.personalityDir != "" {
+		return s.personalityDir
 	}
-	if fileExists(personalityFilePath) {
-		return personalityFilePath
+	if dirExists(personalityDirPath) {
+		return personalityDirPath
 	}
-	// Bot yang dijalankan dari working directory lain (mis. systemd di VPS)
-	// tetap menemukan file di samping binary-nya.
 	if exe, err := os.Executable(); err == nil {
-		if candidate := filepath.Join(filepath.Dir(exe), personalityFilePath); fileExists(candidate) {
+		if candidate := filepath.Join(filepath.Dir(exe), personalityDirPath); dirExists(candidate) {
 			return candidate
 		}
 	}
-	return personalityFilePath
+	return personalityDirPath
+}
+
+// legacyPersonalityPath mengembalikan lokasi personalities.md lama sebagai
+// cadangan kalau folder personalities/ belum punya file untuk nama tersebut.
+func (s *aiSettings) legacyPersonalityPath() string {
+	if s != nil && s.legacyPersona != "" {
+		return s.legacyPersona
+	}
+	if fileExists(personalityLegacyPath) {
+		return personalityLegacyPath
+	}
+	if exe, err := os.Executable(); err == nil {
+		if candidate := filepath.Join(filepath.Dir(exe), personalityLegacyPath); fileExists(candidate) {
+			return candidate
+		}
+	}
+	return personalityLegacyPath
+}
+
+// personalitySlug memetakan nama AI ke nama file yang aman: huruf kecil,
+// spasi/garis bawah jadi tanda hubung, karakter lain dibuang.
+func personalitySlug(name string) string {
+	var b strings.Builder
+	lastDash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(r)
+			lastDash = false
+		case r == ' ' || r == '\t' || r == '-' || r == '_':
+			if b.Len() > 0 && !lastDash {
+				b.WriteByte('-')
+				lastDash = true
+			}
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func findPersonalityFile(dir, slug string) string {
+	if slug == "" {
+		return ""
+	}
+	exact := filepath.Join(dir, slug+personalityFileExt)
+	if fileExists(exact) {
+		return exact
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		if strings.EqualFold(e.Name(), slug+personalityFileExt) {
+			return filepath.Join(dir, e.Name())
+		}
+	}
+	return ""
+}
+
+func normalizePersonalityFileContent(content string) string {
+	content = strings.ReplaceAll(content, "\r\n", "\n")
+	content = strings.ReplaceAll(content, "\r", "\n")
+	lines := strings.Split(content, "\n")
+	if len(lines) > 0 {
+		first := strings.TrimSpace(strings.TrimLeft(lines[0], " \t"))
+		if strings.HasPrefix(first, "# ") {
+			heading := strings.TrimSpace(strings.TrimRight(strings.TrimPrefix(first, "# "), "# "))
+			if i := strings.Index(heading, " - "); i >= 0 && strings.EqualFold(strings.TrimSpace(heading[:i]), "personalities.md") {
+				content = strings.Join(lines[1:], "\n")
+			}
+		}
+	}
+	return strings.TrimSpace(content)
+}
+
+func personalitySourcePaths(sources map[string]string) string {
+	seen := map[string]bool{}
+	var list []string
+	for _, p := range sources {
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		list = append(list, p)
+	}
+	sort.Strings(list)
+	return strings.Join(list, ", ")
+}
+
+func (s *aiSettings) hasPersonalityFiles() bool {
+	if fileExists(s.legacyPersonalityPath()) {
+		return true
+	}
+	entries, err := os.ReadDir(s.personalityDirPath())
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), personalityFileExt) {
+			return true
+		}
+	}
+	return false
 }
 
 func truncateRunes(s string, max int) string {
@@ -309,20 +424,57 @@ func parsePersonalityMarkdown(content string, names []string) map[string]string 
 	return out
 }
 
-// loadPersonalityMarkdown membaca personalities.md; file tidak ada = kosong.
-func (s *aiSettings) loadPersonalityMarkdown() map[string]string {
-	data, err := os.ReadFile(s.personalityPath())
-	if err != nil {
-		if !os.IsNotExist(err) {
+// loadPersonalityBodies membaca satu file per nama AI di folder personalities/
+// lalu personalities.md lama sebagai cadangan. File di folder menimpa cadangan,
+// dan hanya nama AI aktif yang dibaca.
+func (s *aiSettings) loadPersonalityBodies() (map[string]string, map[string]string) {
+	bodies := map[string]string{}
+	sources := map[string]string{}
+	names := s.names()
+	if legacy := s.legacyPersonalityPath(); fileExists(legacy) {
+		data, err := os.ReadFile(legacy)
+		if err != nil {
 			fmt.Println("[error] baca personalities.md:", err)
+		} else {
+			for k, v := range parsePersonalityMarkdown(string(data), names) {
+				bodies[k] = v
+				sources[k] = legacy
+			}
 		}
-		return map[string]string{}
 	}
-	return parsePersonalityMarkdown(string(data), s.names())
+	dir := s.personalityDirPath()
+	for _, name := range names {
+		key := strings.ToLower(strings.TrimSpace(name))
+		path := findPersonalityFile(dir, personalitySlug(name))
+		if key == "" || path == "" {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			fmt.Println("[error] baca kepribadian:", path, err)
+			continue
+		}
+		body := normalizePersonalityFileContent(string(data))
+		if body == "" {
+			continue
+		}
+		if utf8.RuneCountInString(body) > maxFilePersonalityRunes {
+			fmt.Printf("[warn] kepribadian %s melebihi %d rune, dipotong\n", name, maxFilePersonalityRunes)
+		}
+		bodies[key] = truncateRunes(body, maxFilePersonalityRunes)
+		sources[key] = path
+	}
+	return bodies, sources
+}
+
+// loadPersonalityMarkdown adalah pembungkus isi kepribadian per nama.
+func (s *aiSettings) loadPersonalityMarkdown() map[string]string {
+	bodies, _ := s.loadPersonalityBodies()
+	return bodies
 }
 
 // effectivePersonalities menggabungkan kepribadian dari perintah dengan file
-// personalities.md; bagian file menimpa nama yang sama.
+// kepribadian; isi file menimpa nama yang sama.
 func (s *aiSettings) effectivePersonalities() map[string]string {
 	out := s.personalities()
 	for k, v := range s.loadPersonalityMarkdown() {

@@ -44,7 +44,7 @@ var (
 )
 
 // Bagian gaya bicara bawaan hanya dipakai kalau nama AI tidak punya isi
-// personalities.md; aturan selalu ditambahkan di prompt akhir.
+// file kepribadian; aturan selalu ditambahkan di prompt akhir.
 const systemPromptIntro = `, asisten AI di WhatsApp yang ramah, hangat, dan asyik diajak ngobrol, di chat pribadi maupun grup.`
 
 const systemPromptStyle = `Gaya bicara:
@@ -75,7 +75,7 @@ const (
 
 const systemPromptBody = systemPromptIntro + "\n\n" + systemPromptStyle + "\n\n" + systemPromptRules
 
-// Isi personalities.md per nama dipakai penuh (bukan potongan), dibatasi ini.
+// Isi file kepribadian per nama dipakai penuh (bukan potongan), dibatasi ini.
 const maxPersonalityBodyRunes = 12000
 
 // HTTPError sengaja hanya menyimpan status, tanpa isi respons.
@@ -131,7 +131,7 @@ type Config struct {
 	DataFile      string            // file catatan pemilik (mis. data.md)
 	Names         []string          // nama AI yang dikenal; kosong = DefaultName
 	Personalities map[string]string // kepribadian per nama (huruf kecil)
-	Bodies        map[string]string // isi personalities.md per nama (huruf kecil)
+	Bodies        map[string]string // isi file kepribadian per nama (huruf kecil)
 	TTSModel      string
 	TTSVoice      string
 	OpenRouterKey string

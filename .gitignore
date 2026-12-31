@@ -29,7 +29,8 @@ logs
 # dokumen selain README dan personalities tidak ikut di repo
 *.md
 !README.md
-!personalities.md
+!personalities/
+!personalities/*.md
 !personalities.example.md
 
 # IntelliJ based IDEs

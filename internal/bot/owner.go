@@ -179,15 +179,15 @@ func (b *bot) personalityListText() string {
 	s := b.aiSettings
 	names := s.names()
 	personas := s.effectivePersonalities()
-	fileP := s.loadPersonalityMarkdown()
+	_, sources := s.loadPersonalityBodies()
 	var sb strings.Builder
 	sb.WriteString("Kepribadian AI per nama:\n")
 	for _, n := range names {
 		key := strings.ToLower(n)
 		p := personas[key]
 		src := ""
-		if _, ok := fileP[key]; ok {
-			src = " (dari " + s.personalityPath() + ")"
+		if path := sources[key]; path != "" {
+			src = " (dari " + path + ")"
 		}
 		if p == "" {
 			p = "(belum diatur)"
@@ -200,14 +200,14 @@ func (b *bot) personalityListText() string {
 	return sb.String()
 }
 
-func (b *bot) personalityForDisplay(name string, effective, fileP map[string]string) string {
+func (b *bot) personalityForDisplay(name string, effective, sources map[string]string) string {
 	p := effective[strings.ToLower(name)]
 	if p == "" {
 		return "(belum diatur)"
 	}
 	text := truncateRunesEllipsis(p, personalityDisplayRunes)
-	if _, ok := fileP[strings.ToLower(name)]; ok {
-		text += " (dari " + b.aiSettings.personalityPath() + ")"
+	if path := sources[strings.ToLower(name)]; path != "" {
+		text += " (dari " + path + ")"
 	}
 	return text
 }
@@ -220,47 +220,53 @@ func (b *bot) handleAIPersonality(r *cmdRequest) error {
 	s := b.aiSettings
 	names := s.names()
 	personas := s.personalities()
-	fileP := s.loadPersonalityMarkdown()
+	fileP, sources := s.loadPersonalityBodies()
 	effective := personas
 	if len(fileP) > 0 {
 		effective = s.effectivePersonalities()
 	}
-	raw := strings.TrimSpace(args)
-	if raw == "" {
-		return b.replyText(ctx, chat, evt, b.personalityListText())
-	}
-	if name := findAIName(raw, names); name != "" {
-		return b.replyText(ctx, chat, evt, "Kepribadian "+name+": "+b.personalityForDisplay(name, effective, fileP))
-	}
-	switch strings.ToLower(raw) {
-	case "reload", "load", "refresh", "muat":
-		b.refreshAIClient()
+	loadedNames := func() []string {
 		var loaded []string
 		for _, n := range names {
 			if _, ok := fileP[strings.ToLower(n)]; ok {
 				loaded = append(loaded, n)
 			}
 		}
+		return loaded
+	}
+	raw := strings.TrimSpace(args)
+	if raw == "" {
+		return b.replyText(ctx, chat, evt, b.personalityListText())
+	}
+	if name := findAIName(raw, names); name != "" {
+		return b.replyText(ctx, chat, evt, "Kepribadian "+name+": "+b.personalityForDisplay(name, effective, sources))
+	}
+	switch strings.ToLower(raw) {
+	case "reload", "load", "refresh", "muat":
+		b.refreshAIClient()
+		loaded := loadedNames()
 		if len(loaded) == 0 {
 			return b.replyText(ctx, chat, evt, fmt.Sprintf(
-				"File %s tidak ditemukan atau tidak ada bagian \"## <nama AI>\" yang cocok dengan nama aktif (%s).",
-				s.personalityPath(), strings.Join(names, ", ")))
+				"File kepribadian untuk nama aktif (%s) tidak ditemukan. Buat %s/<nama>.md atau isi personalities.md, lalu jalankan .setpersonality reload.",
+				strings.Join(names, ", "), s.personalityDirPath()))
+		}
+		var detail []string
+		for _, n := range loaded {
+			if path := sources[strings.ToLower(n)]; path != "" {
+				detail = append(detail, n+" ("+path+")")
+			} else {
+				detail = append(detail, n)
+			}
 		}
 		return b.replyText(ctx, chat, evt, fmt.Sprintf(
-			"Kepribadian dimuat ulang dari %s untuk: %s", s.personalityPath(), strings.Join(loaded, ", ")))
+			"Kepribadian dimuat ulang untuk: %s", strings.Join(detail, ", ")))
 	case "reset", "hapus", "default":
 		if err := s.savePersonalities(map[string]string{}); err != nil {
 			return err
 		}
 		b.refreshAIClient()
-		if len(fileP) > 0 {
-			var loaded []string
-			for _, n := range names {
-				if _, ok := fileP[strings.ToLower(n)]; ok {
-					loaded = append(loaded, n)
-				}
-			}
-			return b.replyText(ctx, chat, evt, "Kepribadian via perintah dihapus. Dari "+s.personalityPath()+" masih aktif untuk: "+strings.Join(loaded, ", ")+".")
+		if loaded := loadedNames(); len(loaded) > 0 {
+			return b.replyText(ctx, chat, evt, "Kepribadian via perintah dihapus. Dari file masih aktif untuk: "+strings.Join(loaded, ", ")+".")
 		}
 		return b.replyText(ctx, chat, evt, "Semua kepribadian AI dihapus.")
 	}
@@ -272,7 +278,7 @@ func (b *bot) handleAIPersonality(r *cmdRequest) error {
 	}
 	key := strings.ToLower(name)
 	if rest == "" {
-		return b.replyText(ctx, chat, evt, "Kepribadian "+name+": "+b.personalityForDisplay(name, effective, fileP))
+		return b.replyText(ctx, chat, evt, "Kepribadian "+name+": "+b.personalityForDisplay(name, effective, sources))
 	}
 	if strings.EqualFold(rest, "hapus") || strings.EqualFold(rest, "reset") {
 		delete(personas, key)
@@ -280,8 +286,8 @@ func (b *bot) handleAIPersonality(r *cmdRequest) error {
 			return err
 		}
 		b.refreshAIClient()
-		if _, ok := fileP[key]; ok {
-			return b.replyText(ctx, chat, evt, "Kepribadian "+name+" dihapus dari pengaturan perintah, tapi masih diatur "+s.personalityPath()+". Edit/hapus bagian \"## "+name+"\" di file itu, lalu .setpersonality reload.")
+		if path := sources[key]; path != "" {
+			return b.replyText(ctx, chat, evt, "Kepribadian "+name+" dihapus dari pengaturan perintah, tapi masih diatur di "+path+". Edit atau hapus file/bagian itu, lalu .setpersonality reload.")
 		}
 		return b.replyText(ctx, chat, evt, "Kepribadian "+name+" dihapus.")
 	}
@@ -297,8 +303,8 @@ func (b *bot) handleAIPersonality(r *cmdRequest) error {
 		return err
 	}
 	b.refreshAIClient()
-	if _, ok := fileP[key]; ok {
-		return b.replyText(ctx, chat, evt, "Kepribadian "+name+" disimpan, tapi "+s.personalityPath()+" masih menimpa untuk nama ini sampai bagian \"## "+name+"\" dihapus dari file lalu .setpersonality reload.")
+	if path := sources[key]; path != "" {
+		return b.replyText(ctx, chat, evt, "Kepribadian "+name+" disimpan, tapi masih ditimpa oleh "+path+" sampai file/bagian itu dihapus lalu .setpersonality reload.")
 	}
 	return b.replyText(ctx, chat, evt, "Kepribadian "+name+" disimpan: "+p)
 }

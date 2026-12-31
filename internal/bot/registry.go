@@ -407,7 +407,7 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleAINames,
 	},
 	{
-		Info:    commands.CommandInfo{Name: "setpersonality", Aliases: []string{"setkepribadian", "persona", "setpersona"}, Category: "Owner", Usage: ".setpersonality <nama> <kepribadian> | <nama> hapus | reset | reload", Help: "atur kepribadian AI untuk tiap nama (maks. 300 karakter via perintah); 'reload' memuat personalities.md (heading ## NamaAI, menimpa perintah untuk nama yang sama) (khusus owner).", Main: true},
+		Info:    commands.CommandInfo{Name: "setpersonality", Aliases: []string{"setkepribadian", "persona", "setpersona"}, Category: "Owner", Usage: ".setpersonality <nama> <kepribadian> | <nama> hapus | reset | reload", Help: "atur kepribadian AI untuk tiap nama (maks. 300 karakter via perintah); 'reload' memuat folder personalities/<nama>.md atau personalities.md (menimpa perintah untuk nama yang sama) (khusus owner).", Main: true},
 		Handler: (*bot).handleAIPersonality,
 	},
 	{
