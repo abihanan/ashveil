@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"errors"
+	"time"
 )
 
 type Loan struct {
@@ -148,6 +149,9 @@ func (db *DB) CollectOverdueLoan(userID string, maxTake, nowMs int64) (collected
 		ON CONFLICT(id) DO UPDATE SET coins = coins + excluded.coins`, take); err != nil {
 		return 0, 0, err
 	}
+	if err := recordLedgerTx(tx, userID, "bayar_pinjam", -take, nowMs); err != nil {
+		return 0, 0, err
+	}
 	remaining = owed - take
 	if remaining <= 0 {
 		if _, err := tx.Exec(`DELETE FROM loans WHERE user_id = ?`, userID); err != nil {
@@ -229,6 +233,9 @@ func (db *DB) BorrowCoins(userID string, amount, totalDue, now, dueAt int64) (in
 		ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`, userID, amount); err != nil {
 		return 0, err
 	}
+	if err := recordLedgerTx(tx, userID, "pinjam", amount, now); err != nil {
+		return 0, err
+	}
 	var balance int64
 	if err := tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, userID).Scan(&balance); err != nil {
 		return 0, err
@@ -287,6 +294,9 @@ func (db *DB) RepayLoan(userID string, amount int64) (paidNow, remaining, newBal
 
 	if _, err := tx.Exec(`INSERT INTO bot_pool (id, coins) VALUES (1, ?)
 		ON CONFLICT(id) DO UPDATE SET coins = coins + excluded.coins`, pay); err != nil {
+		return 0, 0, 0, err
+	}
+	if err := recordLedgerTx(tx, userID, "bayar_pinjam", -pay, time.Now().UnixMilli()); err != nil {
 		return 0, 0, 0, err
 	}
 

@@ -16,7 +16,10 @@ import (
 	"ashveil/internal/guard"
 )
 
-const dailyReward int64 = 100
+const (
+	dailyReward            int64 = 75
+	dailyFreeGameRewardCap int64 = 50
+)
 
 func (b *bot) handleSaldo(r *cmdRequest) error {
 	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
@@ -130,41 +133,108 @@ func (b *bot) handlePeringkat(r *cmdRequest) error {
 	return b.replyText(ctx, chat, evt, strings.TrimSpace(sb.String()))
 }
 
-func (b *bot) addGameCoins(info types.MessageInfo, amount int64) (int64, bool) {
+// creditPoolPayout membayar hadiah dari kas bot (taruhan yang sudah masuk kas).
+func (b *bot) creditPoolPayout(userID string, amount int64, source string) (int64, bool) {
 	if amount <= 0 {
 		return 0, false
 	}
-	id := walletID(info)
-	if err := b.wallet.AddCoins(id, amount); err != nil {
-		fmt.Println("[error] tambah koin game:", err)
+	if _, err := b.wallet.CreditFromPool(userID, amount, source); err != nil {
+		fmt.Println("[error] bayar hadiah dari kas bot:", err)
 		return 0, false
 	}
-	coins, err := b.wallet.Wallet(id)
+	coins, err := b.wallet.Wallet(userID)
 	if err != nil {
 		return amount, true
 	}
 	return coins, true
 }
 
-func (b *bot) finishGame(ctx context.Context, chat types.JID, evt *events.Message, info types.MessageInfo, reply string, done, won bool, reward int64) error {
+// addFreeGameCoins memberi hadiah game gratis dengan batas harian per pengguna.
+// ok=false berarti penyimpanan gagal; granted=0 dengan ok=true berarti batas tercapai.
+func (b *bot) addFreeGameCoins(userID string, amount int64) (granted, coins int64, ok bool) {
+	if amount <= 0 {
+		return 0, 0, true
+	}
+	g, err := b.wallet.ClaimFreeGameReward(userID, commands.DateWIB(time.Now()), amount, dailyFreeGameRewardCap)
+	if err != nil {
+		fmt.Println("[error] tambah koin game:", err)
+		return 0, 0, false
+	}
+	c, err := b.wallet.Wallet(userID)
+	if err != nil {
+		return g, 0, true
+	}
+	return g, c, true
+}
+
+func (b *bot) finishGame(ctx context.Context, chat types.JID, evt *events.Message, info types.MessageInfo, reply string, done, won bool, reward int64, staked bool) error {
+	id := walletID(info)
 	if done {
 		switch {
 		case won:
-			b.recordGameStat(walletID(info), true)
+			b.recordGameStat(id, true)
 		case strings.Contains(reply, "Seri!"):
 			// seri tidak dihitung menang atau kalah
 		default:
-			b.recordGameStat(walletID(info), false)
+			b.recordGameStat(id, false)
 		}
 	}
 	if done && won && reward > 0 {
-		if coins, ok := b.addGameCoins(info, reward); ok {
-			note := b.autoCollectNotice(walletID(info), reward)
-			if note != "" {
-				coins, _ = b.wallet.Wallet(walletID(info))
+		if staked {
+			if coins, ok := b.creditPoolPayout(id, reward, "game"); ok {
+				note := b.autoCollectNotice(id, reward)
+				if note != "" {
+					coins, _ = b.wallet.Wallet(id)
+				}
+				reply += fmt.Sprintf("\n🪙 +%d koin%s (saldo: %d)", reward, note, coins)
 			}
-			reply += fmt.Sprintf("\n🪙 +%d koin%s (saldo: %d)", reward, note, coins)
+		} else {
+			granted, coins, ok := b.addFreeGameCoins(id, reward)
+			switch {
+			case ok && granted > 0:
+				note := b.autoCollectNotice(id, granted)
+				if note != "" {
+					coins, _ = b.wallet.Wallet(id)
+				}
+				reply += fmt.Sprintf("\n🪙 +%d koin%s (saldo: %d)", granted, note, coins)
+			case ok && granted == 0:
+				reply += fmt.Sprintf("\n🪙 Hadiah game gratis hari ini sudah mencapai batas %d koin.", dailyFreeGameRewardCap)
+			}
 		}
 	}
 	return b.replyText(ctx, chat, evt, reply)
+}
+
+func (b *bot) handleEkonomi(r *cmdRequest) error {
+	ctx, evt, chat := r.ctx, r.evt, r.chat
+	if !b.isOwner(evt.Info) {
+		return nil
+	}
+	loc := wibLocation()
+	now := time.Now().In(loc)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	stats, err := b.wallet.EconomyStats(start.UnixMilli(), start.Add(24*time.Hour).UnixMilli())
+	if err != nil {
+		return err
+	}
+	var sb strings.Builder
+	sb.WriteString("📊 *Ekonomi Ashveil (hari ini WIB)*\n")
+	sb.WriteString(fmt.Sprintf("• Uang beredar: %d koin (dompet %d + kas bot %d)\n",
+		stats.WalletTotal+stats.PoolTotal, stats.WalletTotal, stats.PoolTotal))
+	sb.WriteString(fmt.Sprintf("• Dicetak hari ini: %d koin\n", stats.Minted))
+	sb.WriteString(fmt.Sprintf("• Ditarik dari dompet: %d koin\n", stats.Withdrawn))
+	sb.WriteString(fmt.Sprintf("• Dibayar dari kas bot: %d koin\n", stats.Released))
+	if len(stats.TopSources) == 0 {
+		sb.WriteString("• Belum ada sumber koin hari ini.")
+	} else {
+		sb.WriteString("• Sumber terbesar hari ini:\n")
+		max := len(stats.TopSources)
+		if max > 5 {
+			max = 5
+		}
+		for i := 0; i < max; i++ {
+			sb.WriteString(fmt.Sprintf("  %d. %s: %d koin\n", i+1, stats.TopSources[i].Source, stats.TopSources[i].Amount))
+		}
+	}
+	return b.replyText(ctx, chat, evt, strings.TrimSpace(sb.String()))
 }

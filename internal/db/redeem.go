@@ -76,6 +76,9 @@ func (db *DB) RedeemCode(code, userID string, now int64) (int64, error) {
 		ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`, userID, coins); err != nil {
 		return 0, err
 	}
+	if err := recordLedgerTx(tx, userID, "redeem", coins, now); err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}

@@ -128,7 +128,7 @@ func (g *GameManager) startBankGame(key, bank string, diff Difficulty, stake int
 		maxTries: maxTries,
 		upd:      g.now(),
 	}
-	g.rewards[key] = gamePayout(diff, stake)
+	g.setRewardLocked(key, diff, stake)
 	return prompt(e)
 }
 
@@ -159,7 +159,7 @@ func (g *GameManager) startBankImageGame(key, bank string, diff Difficulty, stak
 		maxTries: maxTries,
 		upd:      g.now(),
 	}
-	g.rewards[key] = gamePayout(diff, stake)
+	g.setRewardLocked(key, diff, stake)
 	return bankField(e, "img", "url", "image"), caption(e), true
 }
 

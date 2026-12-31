@@ -1,5 +1,7 @@
 package db
 
+import "time"
+
 type MissionProgress struct {
 	Mission  string
 	Progress int
@@ -96,6 +98,9 @@ func (db *DB) ClaimMissions(userID, date string, specs map[string]MissionReward)
 	if totalReward > 0 {
 		if _, err := tx.Exec(`INSERT INTO wallets (user_id, coins, last_daily) VALUES (?, ?, '')
 			ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`, userID, totalReward); err != nil {
+			return nil, 0, 0, err
+		}
+		if err := recordLedgerTx(tx, userID, "misi", totalReward, time.Now().UnixMilli()); err != nil {
 			return nil, 0, 0, err
 		}
 	}

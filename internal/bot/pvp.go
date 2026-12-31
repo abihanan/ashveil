@@ -2,7 +2,6 @@ package bot
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"go.mau.fi/whatsmeow/types"
@@ -67,15 +66,13 @@ func (b *bot) handlePvp(r *cmdRequest) error {
 		if targetID != myID {
 			return b.replyText(ctx, chat, evt, "Tantangan ini bukan untukmu.")
 		}
-		if paid, derr := b.debitBet(ctx, evt, chat, info, bet); !paid {
+		if paid, derr := b.debitBet(ctx, evt, chat, info, bet, bet*2, "pvp"); !paid {
 			return derr
 		}
 		choice := strings.Join(fields[1:], " ")
 		res := b.games.AcceptPvpChallenge(chatKey, myID, name, choice)
 		if !res.OK {
-			if cerr := b.wallet.AddCoins(myID, bet); cerr != nil {
-				fmt.Println("[error] refund taruhan:", cerr)
-			}
+			b.refundStake(myID, bet)
 		}
 		return b.replyPvpResult(ctx, chat, evt, res)
 	case "tolak", "reject", "batal", "cancel":
@@ -103,14 +100,12 @@ func (b *bot) handlePvp(r *cmdRequest) error {
 	if b.games.PvpActive(chatKey) {
 		return b.replyText(ctx, chat, evt, "Masih ada tantangan PvP yang belum selesai di chat ini.")
 	}
-	if paid, derr := b.debitBet(ctx, evt, chat, info, bet); !paid {
+	if paid, derr := b.debitBet(ctx, evt, chat, info, bet, bet*2, "pvp"); !paid {
 		return derr
 	}
 	res := b.games.CreatePvpChallenge(chatKey, myID, name, targetID, targetID, fields[0], bet, choice)
 	if !res.OK {
-		if cerr := b.wallet.AddCoins(myID, bet); cerr != nil {
-			fmt.Println("[error] refund taruhan:", cerr)
-		}
+		b.refundStake(myID, bet)
 	}
 	return b.replyPvpResult(ctx, chat, evt, res)
 }

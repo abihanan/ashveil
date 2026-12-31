@@ -23,11 +23,6 @@ func (b *bot) replyLotteryResult(ctx context.Context, chat types.JID, evt *event
 	if res.OK && len(res.Credits) > 0 {
 		b.applyCredits(res.Credits)
 	}
-	if res.OK && res.HouseFee > 0 {
-		if err := b.wallet.AddBotPool(res.HouseFee); err != nil {
-			fmt.Println("[error] tambah fee lotere ke kas bot:", err)
-		}
-	}
 	return b.replyText(ctx, chat, evt, res.Text)
 }
 
@@ -69,14 +64,12 @@ func (b *bot) handleLotere(r *cmdRequest) error {
 			count = n
 		}
 		cost := price * int64(count)
-		if paid, derr := b.debitBet(ctx, evt, chat, info, cost); !paid {
+		if paid, derr := b.debitBet(ctx, evt, chat, info, cost, cost, "lotere"); !paid {
 			return derr
 		}
 		res := mgr.Join(chatKey, myID, name, count)
 		if !res.OK {
-			if cerr := b.wallet.AddCoins(myID, cost); cerr != nil {
-				fmt.Println("[error] refund tiket lotere:", cerr)
-			}
+			b.refundStake(myID, cost)
 		}
 		return b.replyLotteryResult(ctx, chat, evt, res)
 	case "undi", "draw", "start", "mulai":
@@ -92,14 +85,12 @@ func (b *bot) handleLotere(r *cmdRequest) error {
 	if _, exists := mgr.TicketPrice(chatKey); exists {
 		return b.replyText(ctx, chat, evt, "Masih ada lotere aktif di grup ini. Ketik .lotere join untuk ikut.")
 	}
-	if paid, derr := b.debitBet(ctx, evt, chat, info, price); !paid {
+	if paid, derr := b.debitBet(ctx, evt, chat, info, price, price, "lotere"); !paid {
 		return derr
 	}
 	res := mgr.Open(chatKey, myID, name, price)
 	if !res.OK {
-		if cerr := b.wallet.AddCoins(myID, price); cerr != nil {
-			fmt.Println("[error] refund buka lotere:", cerr)
-		}
+		b.refundStake(myID, price)
 	}
 	return b.replyLotteryResult(ctx, chat, evt, res)
 }

@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"errors"
+	"time"
 )
 
 type Wallet struct {
@@ -22,6 +23,11 @@ type WalletStore interface {
 	BotPool() (int64, error)
 	AddBotPool(amount int64) error
 	RobPenaltyToPool(attackerID string, penalty int64) (int64, error)
+	MintCoins(userID string, amount int64, source string) error
+	StakeToPool(userID string, stake, maxPayout int64, source string) error
+	CreditFromPool(userID string, amount int64, source string) (int64, error)
+	ClaimFreeGameReward(userID, date string, amount, cap int64) (int64, error)
+	EconomyStats(dayStartMs, dayEndMs int64) (EconomyStats, error)
 }
 
 func (db *DB) Wallet(userID string) (int64, error) {
@@ -34,12 +40,7 @@ func (db *DB) Wallet(userID string) (int64, error) {
 }
 
 func (db *DB) AddCoins(userID string, amount int64) error {
-	if amount <= 0 {
-		return ErrInvalidAmount
-	}
-	_, err := db.sql.Exec(`INSERT INTO wallets (user_id, coins, last_daily) VALUES (?, ?, '')
-		ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`, userID, amount)
-	return err
+	return db.MintCoins(userID, amount, "lain")
 }
 
 // DebitCoins mengurangi koin secara atomik; gagal kalau saldo kurang.
@@ -85,6 +86,9 @@ func (db *DB) DailyClaim(userID, date string, amount int64) (bool, int64, error)
 	coins += amount
 	if _, err := tx.Exec(`INSERT INTO wallets (user_id, coins, last_daily) VALUES (?, ?, ?)
 		ON CONFLICT(user_id) DO UPDATE SET coins = excluded.coins, last_daily = excluded.last_daily`, userID, coins, date); err != nil {
+		return false, 0, err
+	}
+	if err := recordLedgerTx(tx, userID, "daily", amount, time.Now().UnixMilli()); err != nil {
 		return false, 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -185,6 +189,9 @@ func (db *DB) RobPenaltyToPool(attackerID string, penalty int64) (int64, error) 
 	}
 	if _, err := tx.Exec(`INSERT INTO bot_pool (id, coins) VALUES (1, ?)
 		ON CONFLICT(id) DO UPDATE SET coins = coins + excluded.coins`, penalty); err != nil {
+		return 0, err
+	}
+	if err := recordLedgerTx(tx, attackerID, "denda", -penalty, time.Now().UnixMilli()); err != nil {
 		return 0, err
 	}
 	var balance int64

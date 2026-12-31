@@ -14,9 +14,9 @@ type MissionReward struct {
 }
 
 var dailyMissions = []MissionInfo{
-	{Key: "daily", Title: "Klaim .daily hari ini", Target: 1, Reward: 30},
-	{Key: "game", Title: "Selesaikan 3 game (.tebak, .kuis, .suit, dll.)", Target: 3, Reward: 75},
-	{Key: "bet", Title: "Main 3 ronde judi / PvP (.slot, .bj, .tanding, dll.)", Target: 3, Reward: 60},
+	{Key: "daily", Title: "Klaim .daily hari ini", Target: 1, Reward: 20},
+	{Key: "game", Title: "Selesaikan 3 game (.tebak, .kuis, .suit, dll.)", Target: 3, Reward: 40},
+	{Key: "bet", Title: "Main 3 ronde judi / PvP (.slot, .bj, .tanding, dll.)", Target: 3, Reward: 30},
 }
 
 func DailyMissions() []MissionInfo {

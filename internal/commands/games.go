@@ -77,6 +77,16 @@ func gamePayout(diff Difficulty, stake int64) int64 {
 	return diff.RewardCoins()
 }
 
+// setRewardLocked menyimpan hadiah dan menandai apakah game memakai taruhan.
+func (g *GameManager) setRewardLocked(key string, diff Difficulty, stake int64) {
+	g.rewards[key] = gamePayout(diff, stake)
+	if stake > 0 {
+		g.staked[key] = true
+	} else {
+		delete(g.staked, key)
+	}
+}
+
 // attemptsForDifficulty memilih batas kesempatan per level untuk game tebak.
 func attemptsForDifficulty(diff Difficulty, mudah, sedang, sulit int) int {
 	switch diff {
@@ -203,6 +213,7 @@ type GameManager struct {
 	mu      sync.Mutex
 	states  map[string]gameState
 	rewards map[string]int64
+	staked  map[string]bool
 	active  map[string]string // key -> kunci game dari gameTable
 	rng     *rand.Rand
 	now     func() time.Time
@@ -212,6 +223,7 @@ func NewGameManager() *GameManager {
 	return &GameManager{
 		states:  map[string]gameState{},
 		rewards: map[string]int64{},
+		staked:  map[string]bool{},
 		active:  map[string]string{},
 		rng:     rand.New(rand.NewSource(time.Now().UnixNano())),
 		now:     time.Now,
@@ -231,6 +243,11 @@ func (g *GameManager) cleanupLocked() {
 	for k := range g.rewards {
 		if _, ok := g.states[k]; !ok {
 			delete(g.rewards, k)
+		}
+	}
+	for k := range g.staked {
+		if _, ok := g.states[k]; !ok {
+			delete(g.staked, k)
 		}
 	}
 	for k := range g.active {
@@ -305,6 +322,16 @@ func (g *GameManager) Reward(key string) int64 {
 	return GameReward
 }
 
+// RewardStaked melaporkan apakah game berjalan dimulai dengan taruhan.
+func (g *GameManager) RewardStaked(key string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.getLocked(key) == nil {
+		return false
+	}
+	return g.staked[key]
+}
+
 var suitChoices = []string{"batu", "gunting", "kertas"}
 
 // NormalizeSuit memetakan input ke batu/gunting/kertas.
@@ -358,7 +385,7 @@ func (g *GameManager) StartTebakAngkaDiff(key string, diff Difficulty, stake int
 	g.cleanupLocked()
 	target := g.rng.Intn(maxRange) + 1
 	g.states[key] = &tebakAngkaState{target: target, maxRange: maxRange, maxTries: maxTries, upd: g.now()}
-	g.rewards[key] = gamePayout(diff, stake)
+	g.setRewardLocked(key, diff, stake)
 	return fmt.Sprintf("🎲 Tebak angka 1-%d (%s)! Kirim angkamu (maks. %d percobaan).", maxRange, diff, maxTries)
 }
 
@@ -456,7 +483,7 @@ func (g *GameManager) StartTebakDiff(key string, diff Difficulty, stake int64) s
 	letters := []rune(e.word)
 	g.rng.Shuffle(len(letters), func(i, j int) { letters[i], letters[j] = letters[j], letters[i] })
 	g.states[key] = &tebakState{answer: e.word, clue: e.clue, upd: g.now()}
-	g.rewards[key] = gamePayout(diff, stake)
+	g.setRewardLocked(key, diff, stake)
 	if diff == DifficultySedang {
 		return fmt.Sprintf("🔤 Tebak kata: %s\nPetunjuk: %s\nKirim jawabanmu (atau .tebak <jawaban>).", string(letters), e.clue)
 	}
@@ -550,7 +577,7 @@ func (g *GameManager) StartKatlaDiff(key string, diff Difficulty, stake int64) s
 	g.cleanupLocked()
 	word := katlaWords[g.rng.Intn(len(katlaWords))]
 	g.states[key] = &katlaState{answer: word, maxAttempts: maxAttempts, upd: g.now()}
-	g.rewards[key] = gamePayout(diff, stake)
+	g.setRewardLocked(key, diff, stake)
 	if diff == DifficultySedang {
 		return fmt.Sprintf("🟩 Katla: tebak kata 5 huruf dalam %d kesempatan.\nKirim tebakanmu (atau .katla <kata>).", maxAttempts)
 	}
@@ -636,7 +663,7 @@ func (g *GameManager) StartHangmanDiff(key string, diff Difficulty, stake int64)
 	g.cleanupLocked()
 	word := bank[g.rng.Intn(len(bank))]
 	g.states[key] = &hangmanState{word: word, used: map[rune]bool{}, maxWrong: maxWrong, upd: g.now()}
-	g.rewards[key] = gamePayout(diff, stake)
+	g.setRewardLocked(key, diff, stake)
 	if diff == DifficultySedang {
 		return fmt.Sprintf("🎯 Hangman: %s\nKirim satu huruf (atau .hangman <huruf/kata>). Kesempatan salah %d.", maskWord(word, map[rune]bool{}), maxWrong)
 	}
@@ -726,7 +753,7 @@ func (g *GameManager) StartFamily100Diff(key string, diff Difficulty, stake int6
 	g.cleanupLocked()
 	e := familyBank[g.rng.Intn(len(familyBank))]
 	g.states[key] = &familyState{answers: e.answers, found: map[string]bool{}, maxWrong: maxWrong, upd: g.now()}
-	g.rewards[key] = gamePayout(diff, stake)
+	g.setRewardLocked(key, diff, stake)
 	if diff == DifficultySedang {
 		return fmt.Sprintf("👨‍👩‍👧‍👦 Family 100: %s\nAda %d jawaban. Kirim jawabanmu!", e.question, len(e.answers))
 	}
@@ -824,7 +851,7 @@ func (g *GameManager) StartTicTacToeDiff(key string, diff Difficulty, stake int6
 	g.cleanupLocked()
 	s := &tttState{diff: diff, upd: g.now()}
 	g.states[key] = s
-	g.rewards[key] = gamePayout(diff, stake)
+	g.setRewardLocked(key, diff, stake)
 	if diff == DifficultySedang {
 		return "❌⭕ Tic-tac-toe melawan bot. Kamu X.\n" + renderTTT(s.board) + "\nKirim posisi 1-9 (atau .ttc <1-9>)."
 	}
@@ -1058,7 +1085,7 @@ func (g *GameManager) StartKuisDiff(key string, diff Difficulty, stake int64) st
 	g.cleanupLocked()
 	question, options, answer := kuisQuestionFor(g.rng, diff)
 	g.states[key] = &kuisState{options: options, answer: answer, upd: g.now()}
-	g.rewards[key] = gamePayout(diff, stake)
+	g.setRewardLocked(key, diff, stake)
 	var sb strings.Builder
 	if diff == DifficultySedang {
 		sb.WriteString("❓ Kuis: " + question + "\n")
@@ -1145,7 +1172,7 @@ func (g *GameManager) StartCaklontongDiff(key string, diff Difficulty, stake int
 	g.cleanupLocked()
 	e := lontongBank[g.rng.Intn(len(lontongBank))]
 	g.states[key] = &lontongState{answers: e.answers, joke: e.joke, maxTries: maxTries, upd: g.now()}
-	g.rewards[key] = gamePayout(diff, stake)
+	g.setRewardLocked(key, diff, stake)
 	if diff == DifficultySedang {
 		return fmt.Sprintf("🤔 Caklontong: %s\nKirim jawabanmu (maks. %d kesempatan) atau .caklontong <jawaban>.", e.question, maxTries)
 	}
@@ -1206,7 +1233,7 @@ func (g *GameManager) StartTebakEmojiDiff(key string, diff Difficulty, stake int
 	g.cleanupLocked()
 	e := emojiBank[g.rng.Intn(len(emojiBank))]
 	g.states[key] = &emojiState{answers: e.answers, maxTries: maxTries, upd: g.now()}
-	g.rewards[key] = gamePayout(diff, stake)
+	g.setRewardLocked(key, diff, stake)
 	if diff == DifficultySedang {
 		return fmt.Sprintf("🧩 Tebak emoji: %s\nKirim jawabanmu (maks. %d kesempatan) atau .tebakemoji <jawaban>.", e.clue, maxTries)
 	}
@@ -1285,7 +1312,7 @@ func (g *GameManager) StartTebakBenderaDiff(key string, diff Difficulty, stake i
 	g.cleanupLocked()
 	e := benderaBank[g.rng.Intn(len(benderaBank))]
 	g.states[key] = &benderaState{name: e.name, aliases: e.aliases, maxTries: maxTries, upd: g.now()}
-	g.rewards[key] = gamePayout(diff, stake)
+	g.setRewardLocked(key, diff, stake)
 	if diff == DifficultySedang {
 		return fmt.Sprintf("🚩 Bendera negara apa ini? %s\nKirim nama negaranya (maks. %d kesempatan) atau .tebakbendera <nama>.", e.flag, maxTries)
 	}

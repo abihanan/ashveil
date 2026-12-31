@@ -40,10 +40,13 @@ func (b *bot) debitGameBet(ctx context.Context, evt *events.Message, chat types.
 		return 0, diff, false, b.replyText(ctx, chat, evt, fmt.Sprintf("Taruhan maksimal %d koin.", commands.MaxGameBet))
 	}
 	if stake > 0 {
-		if err := b.wallet.DebitCoins(walletID(info), stake); err != nil {
+		maxPayout := stake * diff.PayoutMultiplier()
+		if err := b.wallet.StakeToPool(walletID(info), stake, maxPayout, "game"); err != nil {
 			switch {
 			case errors.Is(err, db.ErrInsufficient):
 				return 0, diff, false, b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo koin tidak cukup untuk taruhan %d.", stake))
+			case errors.Is(err, db.ErrPoolInsufficient):
+				return 0, diff, false, b.replyText(ctx, chat, evt, "Kas bot belum cukup untuk menanggung hadiah maksimum taruhan ini. Coba taruhan lebih kecil.")
 			case errors.Is(err, db.ErrInvalidAmount):
 				return 0, diff, false, b.replyText(ctx, chat, evt, "Taruhan harus angka positif.")
 			default:
@@ -75,9 +78,9 @@ func (b *bot) handleSuit(r *cmdRequest) error {
 	reply := fmt.Sprintf("Kamu: %s\nBot: %s\nHasil: %s", strings.ToLower(strings.TrimSpace(args)), botChoice, result)
 	switch result {
 	case "menang":
-		return b.finishGame(ctx, chat, evt, info, reply, true, true, commands.GameReward)
+		return b.finishGame(ctx, chat, evt, info, reply, true, true, commands.GameReward, false)
 	case "kalah":
-		return b.finishGame(ctx, chat, evt, info, reply, true, false, commands.GameReward)
+		return b.finishGame(ctx, chat, evt, info, reply, true, false, commands.GameReward, false)
 	}
 	return b.replyText(ctx, chat, evt, reply)
 }
@@ -162,8 +165,9 @@ func (b *bot) handleGame(r *cmdRequest, gameKey string) error {
 			args = parsed
 		}
 		reward := b.games.Reward(key)
+		staked := b.games.RewardStaked(key)
 		reply, done, won := b.games.AnswerCommand(key, args)
-		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
+		return b.finishGame(ctx, chat, evt, info, reply, done, won, reward, staked)
 	}
 	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, args, info)
 	if err != nil {
@@ -205,8 +209,8 @@ func (b *bot) rewardWerewolf(out commands.WWOutcome) {
 		return
 	}
 	for _, id := range out.Winners {
-		if err := b.wallet.AddCoins(id, commands.GameReward); err != nil {
-			fmt.Println("[error] hadiah werewolf:", err)
+		if _, _, ok := b.addFreeGameCoins(id, commands.GameReward); !ok {
+			fmt.Println("[error] hadiah werewolf gagal dicatat")
 		}
 		b.recordGameStat(id, true)
 	}
@@ -219,7 +223,7 @@ func (b *bot) replyWerewolfOutcome(ctx context.Context, evt *events.Message, cha
 	text := out.Text
 	if out.OK && out.Finished && len(out.Winners) > 0 {
 		b.rewardWerewolf(out)
-		text += fmt.Sprintf("\n🪙 Masing-masing pemenang +%d koin.", commands.GameReward)
+		text += fmt.Sprintf("\n🪙 Masing-masing pemenang +%d koin (maks. %d koin/hari).", commands.GameReward, dailyFreeGameRewardCap)
 	}
 	return b.replyText(ctx, chat, evt, text)
 }
@@ -253,7 +257,7 @@ func (b *bot) handleWerewolf(r *cmdRequest) error {
 			text := out.Text
 			if out.OK && out.Finished && len(out.Winners) > 0 {
 				b.rewardWerewolf(out)
-				text += fmt.Sprintf("\n🪙 Masing-masing pemenang +%d koin.", commands.GameReward)
+				text += fmt.Sprintf("\n🪙 Masing-masing pemenang +%d koin (maks. %d koin/hari).", commands.GameReward, dailyFreeGameRewardCap)
 			}
 			if err := b.sendText(ctx, gj, text); err != nil {
 				return err

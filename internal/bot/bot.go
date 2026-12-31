@@ -463,9 +463,10 @@ func (b *bot) processMessage(evt *events.Message) error {
 			}
 		}
 		reward := b.games.Reward(key)
+		staked := b.games.RewardStaked(key)
 		reply, handled, done, won := b.games.Answer(key, text)
 		if handled {
-			return b.finishGame(ctx, chat, evt, info, reply, done, won, reward)
+			return b.finishGame(ctx, chat, evt, info, reply, done, won, reward, staked)
 		}
 	}
 	if b.groupCategoryOn(chat, isGroup, "media") {

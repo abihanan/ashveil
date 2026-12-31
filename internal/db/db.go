@@ -153,6 +153,26 @@ CREATE TABLE IF NOT EXISTS user_warnings (
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_user_warnings_user ON user_warnings(user_id);
+CREATE TABLE IF NOT EXISTS economy_ledger (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id TEXT NOT NULL DEFAULT '',
+	source TEXT NOT NULL,
+	amount INTEGER NOT NULL,
+	created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_economy_ledger_created ON economy_ledger(created_at);
+CREATE TABLE IF NOT EXISTS game_reward_caps (
+	user_id TEXT NOT NULL,
+	date TEXT NOT NULL,
+	earned INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (user_id, date)
+);
+CREATE TABLE IF NOT EXISTS market_seeds (
+	asset TEXT NOT NULL,
+	bucket INTEGER NOT NULL,
+	seed INTEGER NOT NULL,
+	PRIMARY KEY (asset, bucket)
+);
 `
 
 func Open(path string) (*DB, error) {

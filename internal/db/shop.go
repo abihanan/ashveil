@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"errors"
+	"time"
 )
 
 // ShopStore menyimpan item toko milik pengguna.
@@ -66,6 +67,13 @@ func (db *DB) BuyShopItem(userID, item string, price, expiresAt int64, permanent
 
 	if _, err := tx.Exec(`INSERT INTO user_items (user_id, item, expires_at) VALUES (?, ?, ?)
 		ON CONFLICT(user_id, item) DO UPDATE SET expires_at = excluded.expires_at`, userID, item, expiresAt); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`INSERT INTO bot_pool (id, coins) VALUES (1, ?)
+		ON CONFLICT(id) DO UPDATE SET coins = coins + excluded.coins`, price); err != nil {
+		return 0, err
+	}
+	if err := recordLedgerTx(tx, userID, "toko", -price, time.Now().UnixMilli()); err != nil {
 		return 0, err
 	}
 	var balance int64

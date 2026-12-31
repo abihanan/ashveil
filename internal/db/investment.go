@@ -69,6 +69,9 @@ func (db *DB) CreateInvestment(userID string, amount, profit, now, matureAt int6
 		ON CONFLICT(id) DO UPDATE SET coins = coins + excluded.coins`, amount); err != nil {
 		return 0, err
 	}
+	if err := recordLedgerTx(tx, userID, "investasi", -amount, now); err != nil {
+		return 0, err
+	}
 	if _, err := tx.Exec(`INSERT INTO investments (user_id, principal, profit, created_at, mature_at) VALUES (?, ?, ?, ?, ?)`,
 		userID, amount, profit, now, matureAt); err != nil {
 		return 0, err
@@ -126,6 +129,9 @@ func (db *DB) WithdrawInvestment(userID string, now int64) (principal, profitRec
 	}
 	if _, err := tx.Exec(`INSERT INTO wallets (user_id, coins, last_daily) VALUES (?, ?, '')
 		ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`, userID, payout); err != nil {
+		return 0, 0, 0, false, err
+	}
+	if err := recordLedgerTx(tx, userID, "investasi_cair", payout, now); err != nil {
 		return 0, 0, 0, false, err
 	}
 	if err := tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, userID).Scan(&newBalance); err != nil {

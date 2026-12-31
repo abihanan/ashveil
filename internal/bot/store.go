@@ -1,6 +1,14 @@
 package bot
 
-import "ashveil/internal/db"
+import (
+	"fmt"
+
+	"ashveil/internal/db"
+)
+
+// initialBotPool adalah modal awal kas bot supaya taruhan yang menang tetap
+// bisa dibayar tanpa mencetak koin baru.
+const initialBotPool int64 = 10000
 
 // attachStore memasang adapter database ke semua seam domain bot.
 func attachStore(b *bot, store *db.DB) {
@@ -19,4 +27,12 @@ func attachStore(b *bot, store *db.DB) {
 	b.shop = store
 	b.suggestions = store
 	b.moderation = store
+	seeded, err := store.GetSetting("bot_pool_seeded")
+	if err == nil && seeded == "" {
+		if err := store.AddBotPool(initialBotPool); err != nil {
+			fmt.Println("[error] isi kas bot awal:", err)
+		} else if err := store.SetSetting("bot_pool_seeded", "1"); err != nil {
+			fmt.Println("[error] tandai kas bot awal:", err)
+		}
+	}
 }

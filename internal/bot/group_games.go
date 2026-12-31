@@ -26,14 +26,12 @@ func parseKuisGroupLevel(s string) (commands.Difficulty, bool) {
 
 func (b *bot) replyGroupKuisResult(ctx context.Context, chat types.JID, evt *events.Message, res commands.GroupKuisResult) error {
 	if res.OK && res.WinnerID != "" && res.Reward > 0 {
-		if err := b.wallet.AddCoins(res.WinnerID, res.Reward); err != nil {
-			fmt.Println("[error] tambah koin kuis grup:", err)
-		} else {
-			if coins, err := b.wallet.Wallet(res.WinnerID); err == nil {
-				res.Text += fmt.Sprintf("\n🪙 +%d koin (saldo: %d)", res.Reward, coins)
-			} else {
-				res.Text += fmt.Sprintf("\n🪙 +%d koin", res.Reward)
-			}
+		granted, coins, ok := b.addFreeGameCoins(res.WinnerID, res.Reward)
+		switch {
+		case ok && granted > 0:
+			res.Text += fmt.Sprintf("\n🪙 +%d koin (saldo: %d)", granted, coins)
+		case ok && granted == 0:
+			res.Text += fmt.Sprintf("\n🪙 Hadiah game gratis hari ini sudah mencapai batas %d koin.", dailyFreeGameRewardCap)
 		}
 		b.recordGameStat(res.WinnerID, true)
 	}
@@ -148,15 +146,13 @@ func (b *bot) handleTttAccept(r *cmdRequest) error {
 		return b.replyText(ctx, chat, evt, "Tantangan ini bukan untukmu.")
 	}
 	if bet > 0 {
-		if paid, derr := b.debitBet(ctx, evt, chat, info, bet); !paid {
+		if paid, derr := b.debitBet(ctx, evt, chat, info, bet, bet*2, "ttt"); !paid {
 			return derr
 		}
 	}
 	res := b.games.AcceptTttDuel(chatKey, myID, playerName(info))
 	if !res.OK && bet > 0 {
-		if cerr := b.wallet.AddCoins(myID, bet); cerr != nil {
-			fmt.Println("[error] refund taruhan:", cerr)
-		}
+		b.refundStake(myID, bet)
 	}
 	return b.replyTttDuelResult(ctx, chat, evt, res)
 }
@@ -219,15 +215,13 @@ func (b *bot) handleTicTacToe(r *cmdRequest) error {
 			return b.replyText(ctx, chat, evt, "Tidak bisa menantang diri sendiri.")
 		}
 		if bet > 0 {
-			if paid, derr := b.debitBet(ctx, evt, chat, info, bet); !paid {
+			if paid, derr := b.debitBet(ctx, evt, chat, info, bet, bet*2, "ttt"); !paid {
 				return derr
 			}
 		}
 		res := b.games.CreateTttDuel(chatKey, myID, name, targetID, targetID, bet)
 		if !res.OK && bet > 0 {
-			if cerr := b.wallet.AddCoins(myID, bet); cerr != nil {
-				fmt.Println("[error] refund taruhan:", cerr)
-			}
+			b.refundStake(myID, bet)
 		}
 		return b.replyTttDuelResult(ctx, chat, evt, res)
 	}

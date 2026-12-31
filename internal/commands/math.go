@@ -485,7 +485,7 @@ func (g *GameManager) StartKuismathDiff(key string, diff Difficulty, stake int64
 		kind:       p.Kind,
 		upd:        g.now(),
 	}
-	g.rewards[key] = gamePayout(diff, stake)
+	g.setRewardLocked(key, diff, stake)
 	if diff == DifficultySedang {
 		return "🧮 " + p.Question
 	}

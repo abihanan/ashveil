@@ -10,6 +10,11 @@ import (
 
 const MarketInterval = 30 * time.Minute
 
+const (
+	MarketBuySpreadPercent  = 5
+	MarketSellSpreadPercent = 5
+)
+
 type MarketAsset struct {
 	Code     string
 	Name     string
@@ -21,6 +26,24 @@ type AssetQuote struct {
 	Asset     MarketAsset
 	Price     int64
 	PrevPrice int64
+}
+
+// BuyPrice adalah harga beli setelah spread pasar.
+func (q AssetQuote) BuyPrice() int64 {
+	p := q.Price * (100 + MarketBuySpreadPercent) / 100
+	if p < 1 {
+		p = 1
+	}
+	return p
+}
+
+// SellPrice adalah harga jual setelah spread pasar.
+func (q AssetQuote) SellPrice() int64 {
+	p := q.Price * (100 - MarketSellSpreadPercent) / 100
+	if p < 1 {
+		p = 1
+	}
+	return p
 }
 
 var marketAssets = []MarketAsset{
@@ -39,27 +62,37 @@ func FindMarketAsset(raw string) (MarketAsset, bool) {
 	return MarketAsset{}, false
 }
 
-func assetPriceAtBucket(a MarketAsset, bucket int64) int64 {
+// SeedFunc menyediakan seed acak tersimpan per (aset, bucket).
+type SeedFunc func(asset string, bucket int64) int64
+
+func assetPriceAtBucket(a MarketAsset, bucket int64, seed int64) int64 {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%d", a.Code, bucket)))
-	n := binary.BigEndian.Uint64(sum[:8])
+	n := binary.BigEndian.Uint64(sum[:8]) ^ uint64(seed)
 	span := uint64(a.MaxPrice - a.MinPrice + 1)
 	return a.MinPrice + int64(n%span)
 }
 
-func MarketQuotes(now time.Time) []AssetQuote {
+func seedFor(seeds []SeedFunc, asset string, bucket int64) int64 {
+	if len(seeds) > 0 && seeds[0] != nil {
+		return seeds[0](asset, bucket)
+	}
+	return 0
+}
+
+func MarketQuotes(now time.Time, seeds ...SeedFunc) []AssetQuote {
 	bucket := now.Unix() / int64(MarketInterval.Seconds())
 	out := make([]AssetQuote, 0, len(marketAssets))
 	for _, a := range marketAssets {
 		out = append(out, AssetQuote{
 			Asset:     a,
-			Price:     assetPriceAtBucket(a, bucket),
-			PrevPrice: assetPriceAtBucket(a, bucket-1),
+			Price:     assetPriceAtBucket(a, bucket, seedFor(seeds, a.Code, bucket)),
+			PrevPrice: assetPriceAtBucket(a, bucket-1, seedFor(seeds, a.Code, bucket-1)),
 		})
 	}
 	return out
 }
 
-func QuoteForAsset(code string, now time.Time) (AssetQuote, bool) {
+func QuoteForAsset(code string, now time.Time, seeds ...SeedFunc) (AssetQuote, bool) {
 	a, ok := FindMarketAsset(code)
 	if !ok {
 		return AssetQuote{}, false
@@ -67,8 +100,8 @@ func QuoteForAsset(code string, now time.Time) (AssetQuote, bool) {
 	bucket := now.Unix() / int64(MarketInterval.Seconds())
 	return AssetQuote{
 		Asset:     a,
-		Price:     assetPriceAtBucket(a, bucket),
-		PrevPrice: assetPriceAtBucket(a, bucket-1),
+		Price:     assetPriceAtBucket(a, bucket, seedFor(seeds, a.Code, bucket)),
+		PrevPrice: assetPriceAtBucket(a, bucket-1, seedFor(seeds, a.Code, bucket-1)),
 	}, true
 }
 

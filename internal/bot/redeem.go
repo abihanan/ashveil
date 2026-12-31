@@ -91,7 +91,7 @@ func (b *bot) handleAddCoins(r *cmdRequest) error {
 		return b.replyText(ctx, chat, evt, "Jumlah harus angka positif.")
 	}
 	target := b.resolveTargetWallet(ctx, chat, isGroup, targetRaw)
-	if err := b.wallet.AddCoins(target, amount); err != nil {
+	if err := b.wallet.MintCoins(target, amount, "addkoin"); err != nil {
 		return err
 	}
 	coins, err := b.wallet.Wallet(target)

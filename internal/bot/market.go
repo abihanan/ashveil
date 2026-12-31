@@ -27,10 +27,24 @@ func formatPriceTrend(price, prev int64) string {
 	}
 }
 
+func (b *bot) marketSeeds() commands.SeedFunc {
+	return func(asset string, bucket int64) int64 {
+		if b.market == nil {
+			return 0
+		}
+		seed, err := b.market.MarketSeed(asset, bucket)
+		if err != nil {
+			fmt.Println("[error] seed pasar:", err)
+			return 0
+		}
+		return seed
+	}
+}
+
 func (b *bot) handlePasar(r *cmdRequest) error {
 	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
 	now := time.Now()
-	quotes := commands.MarketQuotes(now)
+	quotes := commands.MarketQuotes(now, b.marketSeeds())
 	id := walletID(info)
 	bal, _ := b.wallet.Wallet(id)
 	holdings, err := b.market.GetHoldings(id)
@@ -45,8 +59,8 @@ func (b *bot) handlePasar(r *cmdRequest) error {
 	var sb strings.Builder
 	sb.WriteString("📊 *Pasar Aset Ashveil*\n")
 	for _, q := range quotes {
-		sb.WriteString(fmt.Sprintf("• *%s* (%s): %d koin/unit %s\n",
-			q.Asset.Code, q.Asset.Name, q.Price, formatPriceTrend(q.Price, q.PrevPrice)))
+		sb.WriteString(fmt.Sprintf("• *%s* (%s): beli %d / jual %d koin/unit %s\n",
+			q.Asset.Code, q.Asset.Name, q.BuyPrice(), q.SellPrice(), formatPriceTrend(q.Price, q.PrevPrice)))
 	}
 	sb.WriteString(fmt.Sprintf("⏳ Update harga berikutnya: %s\n", commands.FormatDurationShort(commands.NextMarketUpdate(now))))
 
@@ -58,7 +72,7 @@ func (b *bot) handlePasar(r *cmdRequest) error {
 			if !ok {
 				continue
 			}
-			val := h.Units * q.Price
+			val := h.Units * q.SellPrice()
 			pnl := val - h.CostBasis
 			totalVal += val
 			totalCost += h.CostBasis
@@ -91,7 +105,7 @@ func (b *bot) handleBeli(r *cmdRequest) error {
 	if len(fields) < 2 {
 		return b.replyText(ctx, chat, evt, "Pakai: .beli <ASH|VEIL|GOLD> <jumlah|all>")
 	}
-	q, ok := commands.QuoteForAsset(fields[0], time.Now())
+	q, ok := commands.QuoteForAsset(fields[0], time.Now(), b.marketSeeds())
 	if !ok {
 		return b.replyText(ctx, chat, evt, "Aset tidak dikenal. Pilihan: ASH, VEIL, GOLD (cek .pasar).")
 	}
@@ -100,13 +114,14 @@ func (b *bot) handleBeli(r *cmdRequest) error {
 	if err != nil {
 		return err
 	}
+	buyPrice := q.BuyPrice()
 
 	var units int64
 	rawAmt := strings.ToLower(fields[1])
 	if rawAmt == "all" || rawAmt == "maks" || rawAmt == "max" || rawAmt == "semua" {
-		units = bal / q.Price
+		units = bal / buyPrice
 		if units <= 0 {
-			return b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo kamu (%d koin) belum cukup untuk membeli 1 %s (%d koin).", bal, q.Asset.Code, q.Price))
+			return b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo kamu (%d koin) belum cukup untuk membeli 1 %s (%d koin).", bal, q.Asset.Code, buyPrice))
 		}
 	} else {
 		n, err := strconv.ParseInt(rawAmt, 10, 64)
@@ -116,7 +131,7 @@ func (b *bot) handleBeli(r *cmdRequest) error {
 		units = n
 	}
 
-	totalCost := units * q.Price
+	totalCost := units * buyPrice
 	newBal, err := b.market.BuyAsset(id, q.Asset.Code, units, totalCost)
 	if err != nil {
 		if errors.Is(err, db.ErrInsufficient) {
@@ -126,7 +141,7 @@ func (b *bot) handleBeli(r *cmdRequest) error {
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf(
 		"✅ Berhasil beli %d %s @ %d koin (total %d koin).\n🪙 Saldo sekarang: %d koin",
-		units, q.Asset.Code, q.Price, totalCost, newBal,
+		units, q.Asset.Code, buyPrice, totalCost, newBal,
 	))
 }
 
@@ -136,10 +151,11 @@ func (b *bot) handleJual(r *cmdRequest) error {
 	if len(fields) < 2 {
 		return b.replyText(ctx, chat, evt, "Pakai: .jual <ASH|VEIL|GOLD> <jumlah|all>")
 	}
-	q, ok := commands.QuoteForAsset(fields[0], time.Now())
+	q, ok := commands.QuoteForAsset(fields[0], time.Now(), b.marketSeeds())
 	if !ok {
 		return b.replyText(ctx, chat, evt, "Aset tidak dikenal. Pilihan: ASH, VEIL, GOLD (cek .pasar).")
 	}
+	sellPrice := q.SellPrice()
 	id := walletID(info)
 	holdings, err := b.market.GetHoldings(id)
 	if err != nil {
@@ -168,12 +184,16 @@ func (b *bot) handleJual(r *cmdRequest) error {
 		units = n
 	}
 
-	proceeds, profit, newBal, err := b.market.SellAsset(id, q.Asset.Code, units, q.Price)
+	proceeds, profit, newBal, err := b.market.SellAsset(id, q.Asset.Code, units, sellPrice)
 	if err != nil {
-		if errors.Is(err, db.ErrInsufficientAsset) {
+		switch {
+		case errors.Is(err, db.ErrInsufficientAsset):
 			return b.replyText(ctx, chat, evt, fmt.Sprintf("Unit %s kamu tidak cukup (dimiliki: %d unit).", q.Asset.Code, owned))
+		case errors.Is(err, db.ErrPoolInsufficient):
+			return b.replyText(ctx, chat, evt, "Kas bot belum cukup untuk membeli aset ini sekarang. Coba jumlah lebih kecil atau nanti.")
+		default:
+			return err
 		}
-		return err
 	}
 	sign := "+"
 	if profit < 0 {
@@ -185,6 +205,6 @@ func (b *bot) handleJual(r *cmdRequest) error {
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf(
 		"💰 Berhasil jual %d %s @ %d koin = %d koin (%s%d).%s\n🪙 Saldo sekarang: %d koin",
-		units, q.Asset.Code, q.Price, proceeds, sign, profit, note, newBal,
+		units, q.Asset.Code, sellPrice, proceeds, sign, profit, note, newBal,
 	))
 }

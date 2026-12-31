@@ -498,6 +498,10 @@ var commandRegistry = []cmdEntry{
 		Info:    commands.CommandInfo{Name: "cekuser", Aliases: []string{"userinfo"}, Category: "Owner", Usage: ".cekuser @member | reply | 628xxxx", Help: "lihat status sanksi dan jumlah peringatan pengguna (khusus owner).", Main: true},
 		Handler: (*bot).handleCheckUser,
 	},
+	{
+		Info:    commands.CommandInfo{Name: "ekonomi", Aliases: []string{"economy"}, Category: "Owner", Usage: ".ekonomi", Help: "lihat uang beredar, koin dicetak/ditarik hari ini, dan sumber koin terbesar (khusus owner).", Main: true},
+		Handler: (*bot).handleEkonomi,
+	},
 }
 
 var (
