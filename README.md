@@ -4,7 +4,7 @@ Bot WhatsApp AI pribadi dan grup teman, ditulis dengan Go dan [whatsmeow](https:
 
 ## Fitur
 
-- **AI**: chat pribadi/grup (tag, reply, atau sebut nama AI; default `NAMABOT`), riwayat pendek, `.reset`, `.tanya` gambar, `.ringkas`, `.tts` (teks jadi pesan suara via OpenRouter Fish Audio; butuh `OPENROUTER_API_KEY`), asisten dari `data.md` (opsional, tidak ikut di-commit). Profil AI per pengguna (`.profilai nama|suka|catatan|hapus`) diingat sebagai konteks data saat AI menjawab. Balasan chat AI bisa dimatikan global dengan `.aichat off` (owner; otomatis mengumumkan status AI ke semua grup) atau per grup dengan `.groupsettings ai off` (admin grup); perintah lain tetap jalan. Balasan chat AI juga bisa dikirim sebagai pesan suara dengan `.aichat tts on` (owner; jawaban panjang >500 karakter tetap teks, gagal TTS otomatis fallback ke teks).
+- **AI**: chat pribadi/grup (tag, reply, atau sebut nama AI; default `NAMABOT`), riwayat pendek, `.reset`, `.tanya` gambar, `.ringkas`, `.tts` (teks jadi pesan suara via OpenRouter Fish Audio; butuh `OPENROUTER_API_KEY`), asisten dari `data.md` (opsional, tidak ikut di-commit). Profil AI per pengguna (`.profilai nama|suka|catatan|hapus`) diingat sebagai konteks data saat AI menjawab. Jika `SEARXNG_URL` diisi, AI bisa memakai tool `cari_web` otomatis saat butuh info terkini, dan pengguna bisa memakai `.cari <kata kunci>`. Balasan chat AI bisa dimatikan global dengan `.aichat off` (owner; otomatis mengumumkan status AI ke semua grup) atau per grup dengan `.groupsettings ai off` (admin grup); perintah lain tetap jalan. Balasan chat AI juga bisa dikirim sebagai pesan suara dengan `.aichat tts on` (owner; jawaban panjang >500 karakter tetap teks, gagal TTS otomatis fallback ke teks).
 - **Stiker & konversi**: `.sticker`/`.stiker`/`.s` (gambar & video maks. 10 detik; video bersuara ditanya mau jadi stiker biasa/GIF atau stiker bersuara dengan suara dari video, atau langsung `.sticker gif` / `.sticker suara`), `.setexif`, `.toonce`, `.toqr`.
 - **Utilitas**: `.ping`, `.menu`, `.help`, `.runtime`, `.owner`, `.ingatkan`, `.afk`, `.saran` (chat pribadi; dirangkum ke owner mulai jam 21:00 WIB).
 - **Grup**: `kick`, `add`, `promote`, `demote`, `tagall`, `setname`, `setdesc`, `setppgroup`, `editinfo`, `linkgroup`, `revoke`, `group`, `opentime`, `closetime`, `groupsettings`, `listonline`.
@@ -26,7 +26,7 @@ go mod download
 
 ## Konfigurasi
 
-Salin `.env.example` ke `.env`, lalu isi `GEMINI_API_KEY`, `GEMINI_MODEL`, `NAMABOT` (default `Ashveil`), dan `OWNER_NUMBER`. `FFMPEG_PATH` dan `YTDLP_PATH` tidak perlu diisi selama binary ada di `bin/` (keduanya hanya override opsional kalau mau pakai binary dari lokasi lain). `OPENROUTER_API_KEY` wajib untuk `.tts` (chat AI tetap pakai Gemini); `OPENROUTER_TTS_MODEL`, `OPENROUTER_TTS_VOICE`, dan `TTS_TEMPO` (tempo bicara 0.5-2.0, 1 = normal) opsional.
+Salin `.env.example` ke `.env`, lalu isi `GEMINI_API_KEY`, `GEMINI_MODEL`, `NAMABOT` (default `Ashveil`), dan `OWNER_NUMBER`. `FFMPEG_PATH` dan `YTDLP_PATH` tidak perlu diisi selama binary ada di `bin/` (keduanya hanya override opsional kalau mau pakai binary dari lokasi lain). `OPENROUTER_API_KEY` wajib untuk `.tts` (chat AI tetap pakai Gemini); `OPENROUTER_TTS_MODEL`, `OPENROUTER_TTS_VOICE`, dan `TTS_TEMPO` (tempo bicara 0.5-2.0, 1 = normal) opsional. `SEARXNG_URL` opsional untuk pencarian web: isi base URL instance SearxNG self-host (mis. `http://127.0.0.1:8080`) dan pastikan format JSON aktif di `settings.yml` SearxNG (`search.formats: [html, json]`).
 
 ## Kebutuhan
 

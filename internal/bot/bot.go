@@ -27,6 +27,7 @@ import (
 	"ashveil/internal/db"
 	"ashveil/internal/guard"
 	"ashveil/internal/media"
+	"ashveil/internal/search"
 )
 
 const (
@@ -55,6 +56,7 @@ type bot struct {
 	suggestions db.SuggestionStore
 	ai          *ai.Client
 	aiSettings  *aiSettings
+	searcher    search.Searcher
 	wa          waTransport
 	media       *media.FFmpeg
 
@@ -155,9 +157,20 @@ func Run() error {
 
 	client := whatsmeow.NewClient(device, nil)
 	aiClient := ai.New(cfg.GeminiAPIKey, cfg.GeminiModel)
+	var searcher search.Searcher
+	if cfg.SearxURL != "" {
+		s, err := search.NewSearxNG(cfg.SearxURL)
+		if err != nil {
+			fmt.Println("[warn] SEARXNG_URL tidak valid, pencarian web dimatikan")
+		} else {
+			searcher = s
+			fmt.Println("[info] pencarian web SearxNG aktif")
+		}
+	}
 	b := &bot{
 		cfg:          cfg,
 		ai:           aiClient,
+		searcher:     searcher,
 		wa:           newWAClient(client),
 		media:        media.NewFFmpeg(),
 		presence:     map[string]bool{},
@@ -172,6 +185,7 @@ func Run() error {
 	}
 	attachStore(b, store)
 	b.aiSettings = newAISettings(cfg, b.settings, b.profiles)
+	b.aiSettings.searcher = searcher
 	b.aiSettings.ensureDefaultPersonas()
 	b.aiSettings.apply(aiClient, commands.MenuText(commandInfos(), "lengkap"), commands.MenuText(commandInfos()))
 	switch n := len(b.aiSettings.loadPersonalityMarkdown()); {

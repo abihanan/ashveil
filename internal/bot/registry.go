@@ -55,6 +55,10 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleRingkas,
 	},
 	{
+		Info:    commands.CommandInfo{Name: "cari", Aliases: []string{"search"}, Category: "AI & Info", Usage: ".cari <kata kunci>", Help: "cari informasi di web lewat SearxNG.", Main: true},
+		Handler: (*bot).handleCari,
+	},
+	{
 		Info:    commands.CommandInfo{Name: "tts", Category: "AI & Info", Usage: ".tts <teks>", Help: "jadikan teks sebagai pesan suara (atau reply teksnya; maks. 500 karakter).", Main: true},
 		Handler: (*bot).handleTTS,
 	},

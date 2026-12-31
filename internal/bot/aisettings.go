@@ -12,6 +12,7 @@ import (
 	"ashveil/internal/ai"
 	"ashveil/internal/config"
 	"ashveil/internal/db"
+	"ashveil/internal/search"
 )
 
 const (
@@ -35,6 +36,7 @@ type aiSettings struct {
 	cfg             config.Config
 	settings        db.SettingsStore
 	profiles        db.ProfileStore
+	searcher        search.Searcher
 	personalityFile string // kosong = personalities.md di folder kerja
 }
 
@@ -428,6 +430,7 @@ func (s *aiSettings) buildConfig(menu, menuSummary string) ai.Config {
 		TTSVoice:      s.cfg.OpenRouterTTSVoice,
 		OpenRouterKey: s.cfg.OpenRouterAPIKey,
 		DefaultName:   s.defaultAIName(),
+		Searcher:      s.searcher,
 	}
 }
 

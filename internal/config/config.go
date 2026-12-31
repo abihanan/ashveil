@@ -22,6 +22,7 @@ type Config struct {
 	NamaBot            string
 	OwnerNumber        string
 	SaweriaURL         string
+	SearxURL           string
 }
 
 // parseTTSTempo membaca TTS_TEMPO (0.5-2.0, 1 = normal); nilai tidak valid
@@ -65,6 +66,7 @@ func Load(path string) Config {
 		NamaBot:            namaBot,
 		OwnerNumber:        strings.TrimSpace(os.Getenv("OWNER_NUMBER")),
 		SaweriaURL:         strings.TrimSpace(os.Getenv("SAWERIA_URL")),
+		SearxURL:           strings.TrimSpace(os.Getenv("SEARXNG_URL")),
 	}
 }
 
