@@ -21,6 +21,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"ashveil/internal/commands"
+	"ashveil/internal/logx"
 )
 
 const maxMediaBytes = 50 << 20
@@ -270,7 +271,7 @@ func (b *bot) sendDocument(ctx context.Context, chat types.JID, evt *events.Mess
 
 func (b *bot) handleAddMedia(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	name, ok := commands.NormalizeMediaName(args)
@@ -311,7 +312,7 @@ func (b *bot) handleAddMedia(r *cmdRequest) error {
 
 func (b *bot) handleDelMedia(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	name, ok := commands.NormalizeMediaName(args)
@@ -327,7 +328,7 @@ func (b *bot) handleDelMedia(r *cmdRequest) error {
 	}
 	if safeMediaPath(m.Path) {
 		if err := os.Remove(m.Path); err != nil && !os.IsNotExist(err) {
-			fmt.Println("[error] hapus file media:", err)
+			logx.Errorf("hapus file media: %v", err)
 		}
 	}
 	if err := b.mediaStore.DeleteMedia(name); err != nil {
@@ -338,7 +339,7 @@ func (b *bot) handleDelMedia(r *cmdRequest) error {
 
 func (b *bot) handleListMedia(r *cmdRequest) error {
 	ctx, evt, chat := r.ctx, r.evt, r.chat
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	list, err := b.mediaStore.ListMedia()
@@ -376,14 +377,18 @@ func (b *bot) trySendMediaName(ctx context.Context, evt *events.Message, chat ty
 	mime := mimeForExt(m.Path)
 	switch m.Kind {
 	case "image":
-		return true, b.sendImage(ctx, chat, evt, data, mime, "", false)
+		err = b.sendImage(ctx, chat, evt, data, mime, "", false)
 	case "video":
-		return true, b.sendVideo(ctx, chat, evt, data, mime, 0, "", false)
+		err = b.sendVideo(ctx, chat, evt, data, mime, 0, "", false)
 	case "audio":
-		return true, b.sendAudio(ctx, chat, evt, data, mime)
+		err = b.sendAudio(ctx, chat, evt, data, mime)
 	case "sticker":
-		return true, b.sendSticker(ctx, chat, evt, data, bytes.Contains(data, []byte("ANIM")))
+		err = b.sendSticker(ctx, chat, evt, data, bytes.Contains(data, []byte("ANIM")))
 	default:
-		return true, b.sendDocument(ctx, chat, evt, data, mime, filepath.Base(m.Path), "")
+		err = b.sendDocument(ctx, chat, evt, data, mime, filepath.Base(m.Path), "")
 	}
+	if err == nil {
+		logx.Successf("media %s dikirim chat=%s %s", name, chatKind(chat.Server == types.GroupServer, chat), senderInfo(evt.Info))
+	}
+	return true, err
 }

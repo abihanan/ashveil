@@ -16,6 +16,7 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 
 	"ashveil/internal/guard"
+	"ashveil/internal/logx"
 )
 
 func (b *bot) isOwner(info types.MessageInfo) bool {
@@ -40,6 +41,16 @@ func (b *bot) isOwner(info types.MessageInfo) bool {
 	return ownerMatchesJIDs(cands, owner, resolve)
 }
 
+// requireOwner memeriksa apakah pengirim pemilik bot dan mencatat penolakan.
+func (b *bot) requireOwner(r *cmdRequest) bool {
+	if b.isOwner(r.evt.Info) {
+		return true
+	}
+	logx.Warnf("perintah .%s ditolak: pengirim bukan owner chat=%s %s",
+		r.cmd, chatKind(r.isGroup, r.chat), senderInfo(r.evt.Info))
+	return false
+}
+
 func ownerMatchesJIDs(cands []types.JID, owner string, pnForLID func(types.JID) (types.JID, error)) bool {
 	for _, j := range cands {
 		if j.IsEmpty() {
@@ -59,7 +70,7 @@ func ownerMatchesJIDs(cands []types.JID, owner string, pnForLID func(types.JID) 
 
 func (b *bot) handleMode(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	opt := strings.ToLower(strings.TrimSpace(args))
@@ -74,7 +85,7 @@ func (b *bot) handleMode(r *cmdRequest) error {
 
 func (b *bot) handleAutoread(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	opt := strings.ToLower(strings.TrimSpace(args))
@@ -89,7 +100,7 @@ func (b *bot) handleAutoread(r *cmdRequest) error {
 
 func (b *bot) handleAIChat(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	fields := strings.Fields(strings.ToLower(strings.TrimSpace(args)))
@@ -131,7 +142,7 @@ func (b *bot) handleAIChat(r *cmdRequest) error {
 	}
 	targets, err := b.joinedGroupJIDs(ctx)
 	if err != nil {
-		fmt.Println("[error] ambil daftar grup untuk pengumuman:", err)
+		logx.Errorf("ambil daftar grup untuk pengumuman: %v", err)
 		return nil
 	}
 	if len(targets) == 0 {
@@ -143,7 +154,7 @@ func (b *bot) handleAIChat(r *cmdRequest) error {
 
 func (b *bot) handleAINames(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	s := b.aiSettings
@@ -214,7 +225,7 @@ func (b *bot) personalityForDisplay(name string, effective, sources map[string]s
 
 func (b *bot) handleAIPersonality(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	s := b.aiSettings
@@ -311,7 +322,7 @@ func (b *bot) handleAIPersonality(r *cmdRequest) error {
 
 func (b *bot) handleRestart(r *cmdRequest) error {
 	ctx, evt, chat := r.ctx, r.evt, r.chat
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	if err := b.replyText(ctx, chat, evt, "Bot akan direstart..."); err != nil {
@@ -323,7 +334,7 @@ func (b *bot) handleRestart(r *cmdRequest) error {
 
 func (b *bot) handleShutdown(r *cmdRequest) error {
 	ctx, evt, chat := r.ctx, r.evt, r.chat
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	if err := b.replyText(ctx, chat, evt, "Bot dimatikan."); err != nil {
@@ -335,21 +346,20 @@ func (b *bot) handleShutdown(r *cmdRequest) error {
 
 func (b *bot) handleBackup(r *cmdRequest) error {
 	ctx, evt, chat, isGroup := r.ctx, r.evt, r.chat, r.isGroup
-	if !b.isOwner(evt.Info) {
-		fmt.Printf("[info] .backup diabaikan: pengirim bukan owner (%s)\n", senderInfo(evt.Info))
+	if !b.requireOwner(r) {
 		return nil
 	}
 	if isGroup || chat.Server == types.GroupServer {
 		return b.replyText(ctx, chat, evt, "Backup hanya bisa lewat chat pribadi pemilik.")
 	}
-	fmt.Println("[info] backup: mulai menyiapkan")
+	logx.Infof("backup: mulai menyiapkan")
 	if err := b.replyText(ctx, chat, evt, "Menyiapkan backup data bot..."); err != nil {
-		fmt.Println("[error] backup: gagal kirim pesan persiapan:", err)
+		logx.Errorf("backup: gagal kirim pesan persiapan: %v", err)
 		return err
 	}
 	tmp, err := os.CreateTemp("", "ashveil-backup-*.zip")
 	if err != nil {
-		fmt.Println("[error] backup: gagal buat file sementara:", err)
+		logx.Errorf("backup: gagal buat file sementara: %v", err)
 		return err
 	}
 	tmpName := tmp.Name()
@@ -375,7 +385,7 @@ func (b *bot) handleBackup(r *cmdRequest) error {
 	if err := addFile("ashveil.db", "ashveil.db"); err != nil {
 		zw.Close()
 		tmp.Close()
-		fmt.Println("[error] backup: gagal menyalin ashveil.db:", err)
+		logx.Errorf("backup: gagal menyalin ashveil.db: %v", err)
 		return err
 	}
 	_ = addFile("data.md", "data.md")
@@ -396,40 +406,40 @@ func (b *bot) handleBackup(r *cmdRequest) error {
 		if err != nil {
 			zw.Close()
 			tmp.Close()
-			fmt.Println("[error] backup: gagal menyalin media:", err)
+			logx.Errorf("backup: gagal menyalin media: %v", err)
 			return err
 		}
 	}
 	if err := zw.Close(); err != nil {
 		tmp.Close()
-		fmt.Println("[error] backup: gagal menutup zip:", err)
+		logx.Errorf("backup: gagal menutup zip: %v", err)
 		return err
 	}
 	if err := tmp.Close(); err != nil {
-		fmt.Println("[error] backup: gagal menutup file sementara:", err)
+		logx.Errorf("backup: gagal menutup file sementara: %v", err)
 		return err
 	}
 	data, err := os.ReadFile(tmpName)
 	if err != nil {
-		fmt.Println("[error] backup: gagal membaca zip:", err)
+		logx.Errorf("backup: gagal membaca zip: %v", err)
 		return err
 	}
-	fmt.Printf("[info] backup: zip siap (%d bytes), mengirim dokumen\n", len(data))
+	logx.Infof("backup: zip siap (%d bytes), mengirim dokumen", len(data))
 	if len(data) > maxMediaBytes {
 		return b.replyText(ctx, chat, evt, "Backup terlalu besar (maksimal 50 MB).")
 	}
 	filename := "ashveil-backup-" + time.Now().In(wibLocation()).Format("20060102-150405") + ".zip"
 	if err := b.sendDocument(ctx, chat, evt, data, "application/zip", filename, "Backup data bot (tanpa sesi WhatsApp, .env, auth)"); err != nil {
-		fmt.Println("[error] backup: gagal kirim dokumen:", err)
+		logx.Errorf("backup: gagal kirim dokumen: %v", err)
 		return err
 	}
-	fmt.Println("[info] backup: dokumen terkirim")
+	logx.Infof("backup: dokumen terkirim")
 	return nil
 }
 
 func (b *bot) handleBlock(r *cmdRequest, block bool) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	ci := contextInfo(evt.Message)
@@ -465,7 +475,7 @@ func (b *bot) handleBlock(r *cmdRequest, block bool) error {
 		action = events.BlocklistChangeActionUnblock
 	}
 	if _, err := b.wa.UpdateBlocklist(bctx, tj, action, ""); err != nil {
-		fmt.Println("[error] ubah blocklist:", err)
+		logx.Errorf("ubah blocklist: %v", err)
 		if block {
 			return b.replyText(ctx, chat, evt, "Gagal memblokir kontak.")
 		}
@@ -479,7 +489,7 @@ func (b *bot) handleBlock(r *cmdRequest, block bool) error {
 
 func (b *bot) handleLeave(r *cmdRequest) error {
 	ctx, evt, chat, isGroup := r.ctx, r.evt, r.chat, r.isGroup
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	if !isGroup {
@@ -491,7 +501,7 @@ func (b *bot) handleLeave(r *cmdRequest) error {
 	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := b.wa.LeaveGroup(lctx, chat.ToNonAD()); err != nil {
-		fmt.Println("[error] keluar grup:", err)
+		logx.Errorf("keluar grup: %v", err)
 		return b.replyText(ctx, chat, evt, "Gagal keluar dari grup.")
 	}
 	return nil
@@ -512,7 +522,7 @@ func statusHasMedia(m *waE2E.Message) bool {
 
 func (b *bot) handleStatus(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	caption := strings.TrimSpace(args)

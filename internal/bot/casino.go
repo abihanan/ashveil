@@ -12,6 +12,7 @@ import (
 
 	"ashveil/internal/commands"
 	"ashveil/internal/db"
+	"ashveil/internal/logx"
 )
 
 func (b *bot) debitBet(ctx context.Context, evt *events.Message, chat types.JID, info types.MessageInfo, bet, maxPayout int64, source string) (bool, error) {
@@ -40,7 +41,7 @@ func (b *bot) refundStake(userID string, amount int64) {
 		return
 	}
 	if _, err := b.wallet.CreditFromPool(userID, amount, "refund"); err != nil {
-		fmt.Println("[error] refund taruhan:", err)
+		logx.Errorf("refund taruhan: %v", err)
 	}
 }
 
@@ -197,7 +198,7 @@ func (b *bot) applyCredits(credits []commands.CoinCredit) {
 	for _, c := range credits {
 		if c.Amount > 0 {
 			if _, err := b.wallet.CreditFromPool(c.ID, c.Amount, "hadiah"); err != nil {
-				fmt.Println("[error] kredit koin:", err)
+				logx.Errorf("kredit koin: %v", err)
 			}
 		}
 	}

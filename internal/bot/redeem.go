@@ -62,7 +62,7 @@ func parseRedeemCreate(args string) (coins int64, maxUses int, ok bool) {
 
 func (b *bot) handleAddCoins(r *cmdRequest) error {
 	ctx, evt, chat, args, isGroup := r.ctx, r.evt, r.chat, r.args, r.isGroup
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	const usage = "Pakai: .addkoin @member 100, reply pesan member dengan .addkoin 100, atau .addkoin 628xxxx 100"
@@ -105,7 +105,7 @@ const redeemCreateUsage = "Pakai: .buatredeem <koin> [maks pakai] (contoh: .buat
 
 func (b *bot) handleCreateRedeem(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	coins, maxUses, ok := parseRedeemCreate(args)
@@ -124,7 +124,7 @@ func (b *bot) handleCreateRedeem(r *cmdRequest) error {
 
 func (b *bot) handleListRedeem(r *cmdRequest) error {
 	ctx, evt, chat := r.ctx, r.evt, r.chat
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	codes, err := b.redeemStore.ListRedeemCodes()
@@ -148,7 +148,7 @@ func (b *bot) handleListRedeem(r *cmdRequest) error {
 
 func (b *bot) handleDeleteRedeem(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	code := normalizeRedeemCode(args)

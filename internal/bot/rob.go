@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"ashveil/internal/commands"
+	"ashveil/internal/logx"
 )
 
 func (b *bot) checkRobCooldown(attackerID, targetID string, now time.Time) (string, bool) {
@@ -65,10 +66,11 @@ func (b *bot) handleRampok(r *cmdRequest) error {
 	}
 
 	now := time.Now()
-	if items, err := b.shop.GetUserItems(targetID, now.UnixMilli()); err == nil {
-		if exp, protected := items["PERISAI"]; protected && exp > now.UnixMilli() {
-			return b.replyText(ctx, chat, evt, "🛡️ Rampok gagal! Target sedang dilindungi Perisai Anti-Rampok.")
-		}
+	items, err := b.shop.GetUserItems(targetID, now.UnixMilli())
+	if err != nil {
+		logx.Warnf("cek item target rampok: %v", err)
+	} else if exp, protected := items["PERISAI"]; protected && exp > now.UnixMilli() {
+		return b.replyText(ctx, chat, evt, "🛡️ Rampok gagal! Target sedang dilindungi Perisai Anti-Rampok.")
 	}
 	if msg, ok := b.checkRobCooldown(attackerID, targetID, now); !ok {
 		return b.replyText(ctx, chat, evt, msg)

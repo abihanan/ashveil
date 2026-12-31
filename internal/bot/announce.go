@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"ashveil/internal/logx"
 	"go.mau.fi/whatsmeow/types"
 	"time"
 )
@@ -43,7 +44,7 @@ sendLoop:
 	for i, jid := range targets {
 		if err := b.sendText(ctx, jid, text); err != nil {
 			failed++
-			fmt.Println("[error] kirim pengumuman:", err)
+			logx.Errorf("kirim pengumuman: %v", err)
 		} else {
 			sent++
 		}
@@ -70,7 +71,7 @@ func broadcastSummary(prefix string, sent, failed int) string {
 
 func (b *bot) handleAnnounce(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	text := formatAnnouncement(args)

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"ashveil/internal/logx"
 	"ashveil/internal/search"
 )
 
@@ -78,13 +79,38 @@ const systemPromptBody = systemPromptIntro + "\n\n" + systemPromptStyle + "\n\n"
 // Isi file kepribadian per nama dipakai penuh (bukan potongan), dibatasi ini.
 const maxPersonalityBodyRunes = 12000
 
-// HTTPError sengaja hanya menyimpan status, tanpa isi respons.
+// HTTPError sengaja hanya menyimpan status, tanpa isi respons. Isi respons
+// error dicatat terpisah lewat logHTTPErrorBody agar pesan error tetap aman.
 type HTTPError struct {
 	Status int
 }
 
 func (e *HTTPError) Error() string {
 	return fmt.Sprintf("HTTP %d", e.Status)
+}
+
+const maxHTTPErrorBodyBytes = 64 << 10
+
+// logHTTPErrorBody mencatat body error dari provider untuk diagnosis.
+// Hanya respons error yang dicatat, bukan isi permintaan/chat.
+func logHTTPErrorBody(prefix string, res *http.Response) {
+	body, err := io.ReadAll(io.LimitReader(res.Body, maxHTTPErrorBodyBytes+1))
+	truncated := len(body) > maxHTTPErrorBodyBytes
+	if truncated {
+		body = body[:maxHTTPErrorBodyBytes]
+	}
+	msg := strings.TrimSpace(string(body))
+	if msg == "" {
+		if err != nil {
+			msg = "(body kosong, baca gagal: " + err.Error() + ")"
+		} else {
+			msg = "(body kosong)"
+		}
+	}
+	if truncated {
+		msg += " ...[dipotong]"
+	}
+	logx.Errorf("%s HTTP %d: %s", prefix, res.StatusCode, msg)
 }
 
 type Client struct {
@@ -321,17 +347,21 @@ type content struct {
 
 type part struct {
 	Text             string            `json:"text,omitempty"`
+	Thought          bool              `json:"thought,omitempty"`
+	ThoughtSignature string            `json:"thoughtSignature,omitempty"`
 	InlineData       *inlineData       `json:"inlineData,omitempty"`
 	FunctionCall     *functionCall     `json:"functionCall,omitempty"`
 	FunctionResponse *functionResponse `json:"functionResponse,omitempty"`
 }
 
 type functionCall struct {
+	ID   string         `json:"id,omitempty"`
 	Name string         `json:"name"`
 	Args map[string]any `json:"args,omitempty"`
 }
 
 type functionResponse struct {
+	ID       string         `json:"id,omitempty"`
 	Name     string         `json:"name"`
 	Response map[string]any `json:"response"`
 }
@@ -452,7 +482,7 @@ func (c *Client) doGenerate(ctx context.Context, model string, payload apiReques
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		io.Copy(io.Discard, io.LimitReader(res.Body, 1<<20))
+		logHTTPErrorBody("AI", res)
 		return nil, &HTTPError{Status: res.StatusCode}
 	}
 	var out apiResponse
@@ -515,7 +545,7 @@ func (c *Client) Synthesize(ctx context.Context, text string) ([]byte, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		io.Copy(io.Discard, io.LimitReader(res.Body, 1<<20))
+		logHTTPErrorBody("TTS", res)
 		return nil, &HTTPError{Status: res.StatusCode}
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxSpeechAudioBytes))
@@ -561,7 +591,7 @@ func (c *Client) downloadSpeechAudio(ctx context.Context, url string) ([]byte, e
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		io.Copy(io.Discard, io.LimitReader(res.Body, 1<<20))
+		logHTTPErrorBody("TTS audio", res)
 		return nil, &HTTPError{Status: res.StatusCode}
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxSpeechAudioBytes))
@@ -605,6 +635,9 @@ func contentText(res *content) string {
 	}
 	var sb strings.Builder
 	for _, p := range res.Parts {
+		if p.Thought {
+			continue
+		}
 		if p.Text != "" {
 			sb.WriteString(p.Text)
 		}
@@ -797,6 +830,7 @@ func (c *Client) AskWithProfileAs(ctx context.Context, key, text, quotedText, pr
 			lastToolName = call.Name
 			lastToolOutput = c.runTool(ctx, call.Name, menu, call.Args)
 			respParts = append(respParts, part{FunctionResponse: &functionResponse{
+				ID:       call.ID,
 				Name:     call.Name,
 				Response: map[string]any{"result": lastToolOutput},
 			}})

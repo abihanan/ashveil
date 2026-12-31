@@ -2,7 +2,6 @@ package bot
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -11,6 +10,7 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 
 	"ashveil/internal/commands"
+	"ashveil/internal/logx"
 )
 
 func (b *bot) handleRingkas(r *cmdRequest) error {
@@ -45,12 +45,12 @@ func (b *bot) replyChatAnswer(ctx context.Context, chat types.JID, evt *events.M
 	defer cancel()
 	audio, err := b.ai.Synthesize(sctx, text)
 	if err != nil {
-		fmt.Println("[error] TTS balasan chat AI:", err)
+		logx.Errorf("TTS balasan chat AI: %v", err)
 		return b.replyText(ctx, chat, evt, answer)
 	}
 	data, mime := b.voiceData(sctx, audio)
 	if err := b.sendAudioPTT(ctx, chat, evt, data, mime, true); err != nil {
-		fmt.Println("[error] kirim voice note TTS:", err)
+		logx.Errorf("kirim voice note TTS: %v", err)
 		return b.replyText(ctx, chat, evt, answer)
 	}
 	return nil

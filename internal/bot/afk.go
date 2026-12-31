@@ -10,6 +10,7 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 
 	"ashveil/internal/guard"
+	"ashveil/internal/logx"
 )
 
 func dedupeStrings(in []string) []string {
@@ -44,7 +45,7 @@ func (b *bot) findAFK(keys []string) (reason string, since int64, ok bool) {
 	for _, k := range keys {
 		a, found, err := b.afk.GetAFK(k)
 		if err != nil {
-			fmt.Println("[error] baca AFK:", err)
+			logx.Errorf("baca AFK: %v", err)
 			continue
 		}
 		if found {
@@ -70,6 +71,7 @@ func (b *bot) handleAFK(r *cmdRequest) error {
 			return err
 		}
 	}
+	logx.Infof("AFK diatur chat=%s %s", chatKind(r.isGroup, chat), senderInfo(evt.Info))
 	return b.replyText(ctx, chat, evt, fmt.Sprintf("Kamu sekarang AFK.\nAlasan: %s", reason))
 }
 
@@ -82,16 +84,17 @@ func (b *bot) clearAFKIfSet(ctx context.Context, evt *events.Message, chat types
 	}
 	for _, k := range keys {
 		if err := b.afk.ClearAFK(k); err != nil {
-			fmt.Println("[error] hapus AFK:", err)
+			logx.Errorf("hapus AFK: %v", err)
 		}
 	}
 	dur := time.Duration(time.Now().UnixMilli()-since) * time.Millisecond
+	logx.Infof("AFK selesai setelah %s chat=%s %s", formatDuration(dur), chatKind(chat.Server == types.GroupServer, chat), senderInfo(info))
 	text := fmt.Sprintf("Kamu kembali dari AFK setelah %s.", formatDuration(dur))
 	if strings.TrimSpace(reason) != "" {
 		text += "\nAlasan sebelumnya: " + reason
 	}
 	if err := b.replyText(ctx, chat, evt, text); err != nil {
-		fmt.Println("[error] balas AFK kembali:", err)
+		logx.Errorf("balas AFK kembali: %v", err)
 	}
 }
 
@@ -140,12 +143,13 @@ func (b *bot) afkMentionNotice(ctx context.Context, evt *events.Message, chat ty
 			continue
 		}
 		if reason, _, ok := b.findAFK(keys); ok {
+			logx.Infof("notifikasi AFK mention chat=%s", chatKind(chat.Server == types.GroupServer, chat))
 			text := "Jangan tag, dia sedang AFK."
 			if strings.TrimSpace(reason) != "" {
 				text += "\nAlasan: " + reason
 			}
 			if err := b.replyText(ctx, chat, evt, text); err != nil {
-				fmt.Println("[error] balas AFK mention:", err)
+				logx.Errorf("balas AFK mention: %v", err)
 			}
 			return true
 		}

@@ -1,15 +1,15 @@
 package main
 
 import (
-	"fmt"
 	"os"
 
 	"ashveil/internal/bot"
+	"ashveil/internal/logx"
 )
 
 func main() {
 	if err := bot.Run(); err != nil {
-		fmt.Println("Gagal menjalankan bot:", err)
+		logx.Errorf("Gagal menjalankan bot: %v", err)
 		os.Exit(1)
 	}
 }

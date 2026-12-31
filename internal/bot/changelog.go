@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"ashveil/internal/commands"
+	"ashveil/internal/logx"
 )
 
 const (
@@ -95,7 +96,7 @@ func (b *bot) handleChangelog(r *cmdRequest) error {
 	}
 	entries, err := b.changelogEntries(limit)
 	if err != nil {
-		fmt.Println("[error] changelog git:", err)
+		logx.Errorf("changelog git: %v", err)
 		return b.replyText(ctx, chat, evt, fmt.Sprintf("Riwayat update tidak tersedia (git tidak ditemukan atau folder bot bukan repo git). Versi: %s", buildVersion()))
 	}
 	return b.replyText(ctx, chat, evt, commands.FormatChangelog(entries, buildVersion()))

@@ -11,6 +11,7 @@ import (
 
 	"ashveil/internal/db"
 	"ashveil/internal/guard"
+	"ashveil/internal/logx"
 )
 
 // Saran pengguna dikumpulkan sepanjang hari, lalu dirangkum ke owner mulai
@@ -82,7 +83,7 @@ func (b *bot) flushSuggestions() {
 	}
 	pending, err := b.suggestions.PendingSuggestions()
 	if err != nil {
-		fmt.Println("[error] ambil saran:", err)
+		logx.Errorf("ambil saran: %v", err)
 		return
 	}
 	if len(pending) == 0 {
@@ -91,7 +92,7 @@ func (b *bot) flushSuggestions() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := b.sendText(ctx, ownerJID, formatSuggestionDigest(pending)); err != nil {
-		fmt.Println("[error] kirim digest saran ke owner:", err)
+		logx.Errorf("kirim digest saran ke owner: %v", err)
 		return
 	}
 	ids := make([]int64, 0, len(pending))
@@ -99,8 +100,8 @@ func (b *bot) flushSuggestions() {
 		ids = append(ids, s.ID)
 	}
 	if err := b.suggestions.MarkSuggestionsDelivered(ids, now.UnixMilli()); err != nil {
-		fmt.Println("[error] tandai saran terkirim:", err)
+		logx.Errorf("tandai saran terkirim: %v", err)
 		return
 	}
-	fmt.Println("[info] saran: digest terkirim ke owner:", len(ids), "saran")
+	logx.Infof("saran: digest terkirim ke owner: %v saran", len(ids))
 }

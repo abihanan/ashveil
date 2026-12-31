@@ -2,10 +2,10 @@ package bot
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"ashveil/internal/commands"
+	"ashveil/internal/logx"
 	"ashveil/internal/media"
 )
 
@@ -17,7 +17,7 @@ func (b *bot) voiceData(ctx context.Context, audio []byte) ([]byte, string) {
 	}
 	ogg, err := b.media.VoiceNote(ctx, audio, b.ttsTempo)
 	if err != nil {
-		fmt.Println("[error] konversi voice note TTS:", err)
+		logx.Errorf("konversi voice note TTS: %v", err)
 		return audio, "audio/mpeg"
 	}
 	return ogg, media.VoiceNoteMime

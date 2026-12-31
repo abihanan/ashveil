@@ -3,7 +3,6 @@ package bot
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"ashveil/internal/commands"
+	"ashveil/internal/logx"
 	"ashveil/internal/tools"
 )
 
@@ -65,7 +65,7 @@ func (b *bot) handleDownload(r *cmdRequest) error {
 	cmd := exec.CommandContext(dctx, ytdlp, commands.DownloadArgs(url, template)...)
 	cmd.Dir = tmpDir
 	if out, err := cmd.CombinedOutput(); err != nil {
-		fmt.Println("[error] yt-dlp:", err, strings.TrimSpace(string(out)))
+		logx.Errorf("yt-dlp: %v %v", err, strings.TrimSpace(string(out)))
 		if dctx.Err() == context.DeadlineExceeded {
 			return b.replyText(ctx, chat, evt, "Download terlalu lama, dibatalkan.")
 		}

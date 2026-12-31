@@ -9,18 +9,19 @@ import (
 	"ashveil/internal/commands"
 	"ashveil/internal/db"
 	"ashveil/internal/guard"
+	"ashveil/internal/logx"
 )
 
 func (b *bot) recordGameStat(userID string, won bool) {
 	if err := b.stats.RecordGameResult(userID, won); err != nil {
-		fmt.Println("[error] simpan statistik game:", err)
+		logx.Errorf("simpan statistik game: %v", err)
 	}
 	b.recordMission(userID, "game")
 }
 
 func (b *bot) recordBetStat(userID string, won bool) {
 	if err := b.stats.RecordBetResult(userID, won); err != nil {
-		fmt.Println("[error] simpan statistik judi:", err)
+		logx.Errorf("simpan statistik judi: %v", err)
 	}
 	b.recordMission(userID, "bet")
 }

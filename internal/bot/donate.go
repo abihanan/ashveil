@@ -45,7 +45,7 @@ func (b *bot) handleDonasi(r *cmdRequest) error {
 
 func (b *bot) handleSetSaweria(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	raw := strings.TrimSpace(args)

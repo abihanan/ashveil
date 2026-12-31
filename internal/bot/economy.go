@@ -14,6 +14,7 @@ import (
 	"ashveil/internal/commands"
 	"ashveil/internal/db"
 	"ashveil/internal/guard"
+	"ashveil/internal/logx"
 )
 
 const (
@@ -44,7 +45,12 @@ func (b *bot) handleDaily(r *cmdRequest) error {
 	b.recordMission(walletID(info), "daily")
 	note := b.autoCollectNotice(walletID(info), res.Reward)
 	if note != "" {
-		res.Coins, _ = b.wallet.Wallet(walletID(info))
+		coins, err := b.wallet.Wallet(walletID(info))
+		if err != nil {
+			logx.Warnf("baca saldo setelah daily: %v", err)
+		} else {
+			res.Coins = coins
+		}
 	}
 	streakLine := fmt.Sprintf("Streak: %d hari", res.Streak)
 	if bonus := res.Reward - dailyReward; bonus > 0 {
@@ -148,7 +154,7 @@ func (b *bot) creditPoolPayout(userID string, amount int64, source string) (int6
 		return 0, false
 	}
 	if _, err := b.wallet.CreditFromPool(userID, amount, source); err != nil {
-		fmt.Println("[error] bayar hadiah dari kas bot:", err)
+		logx.Errorf("bayar hadiah dari kas bot: %v", err)
 		return 0, false
 	}
 	coins, err := b.wallet.Wallet(userID)
@@ -166,7 +172,7 @@ func (b *bot) addFreeGameCoins(userID string, amount int64) (granted, coins int6
 	}
 	g, err := b.wallet.ClaimFreeGameReward(userID, commands.DateWIB(time.Now()), amount, dailyFreeGameRewardCap)
 	if err != nil {
-		fmt.Println("[error] tambah koin game:", err)
+		logx.Errorf("tambah koin game: %v", err)
 		return 0, 0, false
 	}
 	c, err := b.wallet.Wallet(userID)
@@ -193,7 +199,11 @@ func (b *bot) finishGame(ctx context.Context, chat types.JID, evt *events.Messag
 			if coins, ok := b.creditPoolPayout(id, reward, "game"); ok {
 				note := b.autoCollectNotice(id, reward)
 				if note != "" {
-					coins, _ = b.wallet.Wallet(id)
+					if bal, err := b.wallet.Wallet(id); err != nil {
+						logx.Warnf("baca saldo setelah hadiah game: %v", err)
+					} else {
+						coins = bal
+					}
 				}
 				reply += fmt.Sprintf("\n🪙 +%d koin%s (saldo: %d)", reward, note, coins)
 			}
@@ -203,7 +213,11 @@ func (b *bot) finishGame(ctx context.Context, chat types.JID, evt *events.Messag
 			case ok && granted > 0:
 				note := b.autoCollectNotice(id, granted)
 				if note != "" {
-					coins, _ = b.wallet.Wallet(id)
+					if bal, err := b.wallet.Wallet(id); err != nil {
+						logx.Warnf("baca saldo setelah hadiah game: %v", err)
+					} else {
+						coins = bal
+					}
 				}
 				reply += fmt.Sprintf("\n🪙 +%d koin%s (saldo: %d)", granted, note, coins)
 			case ok && granted == 0:
@@ -216,7 +230,7 @@ func (b *bot) finishGame(ctx context.Context, chat types.JID, evt *events.Messag
 
 func (b *bot) handleEkonomi(r *cmdRequest) error {
 	ctx, evt, chat := r.ctx, r.evt, r.chat
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	loc := wibLocation()

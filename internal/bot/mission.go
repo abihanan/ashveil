@@ -7,11 +7,12 @@ import (
 
 	"ashveil/internal/commands"
 	"ashveil/internal/db"
+	"ashveil/internal/logx"
 )
 
 func (b *bot) recordMission(userID, mission string) {
 	if err := b.missions.IncrementMission(userID, commands.DateWIB(time.Now()), mission); err != nil {
-		fmt.Println("[error] catat misi:", err)
+		logx.Errorf("catat misi: %v", err)
 	}
 }
 
@@ -77,7 +78,11 @@ func (b *bot) handleClaimMisi(r *cmdRequest) error {
 	}
 	note := b.autoCollectNotice(id, totalReward)
 	if note != "" {
-		newBal, _ = b.wallet.Wallet(id)
+		if bal, err := b.wallet.Wallet(id); err != nil {
+			logx.Warnf("baca saldo setelah klaim misi: %v", err)
+		} else {
+			newBal = bal
+		}
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf(
 		"🎉 Hadiah misi harian diklaim (+%d koin):\n%s%s\n🪙 Saldo sekarang: %d koin",

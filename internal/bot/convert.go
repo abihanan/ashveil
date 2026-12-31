@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"ashveil/internal/commands"
+	"ashveil/internal/logx"
 )
 
 const (
@@ -23,7 +24,7 @@ func (b *bot) stickerExif(sticker []byte) []byte {
 	}
 	out, err := commands.ApplyExif(sticker, pack, author)
 	if err != nil {
-		fmt.Println("[error] pasang exif stiker:", err)
+		logx.Errorf("pasang exif stiker: %v", err)
 		return sticker
 	}
 	return out
@@ -31,7 +32,7 @@ func (b *bot) stickerExif(sticker []byte) []byte {
 
 func (b *bot) handleSetExif(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	text := strings.TrimSpace(args)
@@ -108,7 +109,7 @@ func (b *bot) handleToQR(r *cmdRequest) error {
 // handleSetPP mengganti foto profil bot dari gambar yang dikirim atau di-reply.
 func (b *bot) handleSetPP(r *cmdRequest) error {
 	ctx, evt, chat := r.ctx, r.evt, r.chat
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	src, ok := imageSource(evt.Message)
@@ -126,7 +127,7 @@ func (b *bot) handleSetPP(r *cmdRequest) error {
 		return b.replyText(ctx, chat, evt, "Gambar tidak bisa dipakai sebagai foto profil.")
 	}
 	if err := b.setProfilePhoto(dctx, jpeg); err != nil {
-		fmt.Println("[error] ganti foto profil:", err)
+		logx.Errorf("ganti foto profil: %v", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengganti foto profil bot.")
 	}
 	return b.replyText(ctx, chat, evt, "Foto profil bot sudah diganti.")

@@ -16,13 +16,18 @@ import (
 	"ashveil/internal/commands"
 	"ashveil/internal/db"
 	"ashveil/internal/guard"
+	"ashveil/internal/logx"
 )
 
 func (b *bot) checkOverdueBlock(ctx context.Context, evt *events.Message, chat types.JID, info types.MessageInfo) (bool, error) {
 	id := walletID(info)
 	nowMs := time.Now().UnixMilli()
 	loan, ok, added, err := b.loans.ApplyLoanPenalty(id, nowMs)
-	if err != nil || !ok || nowMs <= loan.DueAt {
+	if err != nil {
+		logx.Warnf("cek denda pinjaman: %v", err)
+		return false, nil
+	}
+	if !ok || nowMs <= loan.DueAt {
 		return false, nil
 	}
 	sisa := loan.TotalDue - loan.Paid
@@ -41,7 +46,11 @@ func (b *bot) autoCollectNotice(userID string, earned int64) string {
 		return ""
 	}
 	col, rem, err := b.loans.CollectOverdueLoan(userID, earned, time.Now().UnixMilli())
-	if err != nil || col <= 0 {
+	if err != nil {
+		logx.Warnf("potong pinjaman telat: %v", err)
+		return ""
+	}
+	if col <= 0 {
 		return ""
 	}
 	if rem == 0 {
@@ -57,17 +66,24 @@ func (b *bot) flushOverdueLoans() {
 	nowMs := time.Now().UnixMilli()
 	due, err := b.loans.DueLoans(nowMs)
 	if err != nil {
-		fmt.Println("[error] ambil pinjaman jatuh tempo:", err)
+		logx.Errorf("ambil pinjaman jatuh tempo: %v", err)
 		return
 	}
 	for _, l := range due {
 		updated, ok, _, err := b.loans.ApplyLoanPenalty(l.UserID, nowMs)
-		if err != nil || !ok {
+		if err != nil {
+			logx.Errorf("denda pinjaman jatuh tempo: %v", err)
+			continue
+		}
+		if !ok {
 			continue
 		}
 		jid, err := types.ParseJID(l.ChatJID)
 		if err != nil {
-			_ = b.loans.MarkLoanReminded(l.UserID, nowMs)
+			logx.Errorf("JID pinjaman tidak valid: %v", err)
+			if err := b.loans.MarkLoanReminded(l.UserID, nowMs); err != nil {
+				logx.Errorf("tandai pengingat pinjaman: %v", err)
+			}
 			continue
 		}
 		sisa := updated.TotalDue - updated.Paid
@@ -89,10 +105,14 @@ func (b *bot) flushOverdueLoans() {
 		err = b.wa.SendMessage(ctx, jid, msg)
 		cancel()
 		if err != nil {
-			fmt.Println("[error] kirim pengingat pinjaman:", err)
+			logx.Errorf("kirim pengingat pinjaman: %v", err)
 			continue
 		}
-		_ = b.loans.MarkLoanReminded(l.UserID, nowMs)
+		if err := b.loans.MarkLoanReminded(l.UserID, nowMs); err != nil {
+			logx.Errorf("tandai pengingat pinjaman: %v", err)
+		} else {
+			logx.Successf("pengingat pinjaman terkirim chat=%s", chatKind(jid.Server == types.GroupServer, jid))
+		}
 	}
 }
 
@@ -149,7 +169,9 @@ func (b *bot) handlePinjam(r *cmdRequest) error {
 				return err
 			}
 		}
-		_ = b.loans.SetLoanChatJID(id, chat.ToNonAD().String())
+		if err := b.loans.SetLoanChatJID(id, chat.ToNonAD().String()); err != nil {
+			logx.Warnf("simpan chat pinjaman: %v", err)
+		}
 		return b.replyText(ctx, chat, evt, fmt.Sprintf(
 			"💸 Pinjaman disetujui!\n• Pokok: %d koin\n• Bunga (%d%%): %d koin\n• Total bayar: %d koin\n• Tenggat (%s): %s\n🪙 Saldo kamu: %d koin",
 			p.Amount, commands.LoanInterestPercent, p.TotalDue-p.Amount, p.TotalDue, p.TenorLabel, commands.FormatTimeWIB(dueMs), bal,
@@ -218,7 +240,9 @@ func (b *bot) handleBayar(r *cmdRequest) error {
 	}
 
 	id := walletID(info)
-	_, _, _, _ = b.loans.ApplyLoanPenalty(id, time.Now().UnixMilli())
+	if _, _, _, err := b.loans.ApplyLoanPenalty(id, time.Now().UnixMilli()); err != nil {
+		logx.Warnf("denda pinjaman sebelum bayar: %v", err)
+	}
 	paidNow, rem, bal, err := b.loans.RepayLoan(id, amount)
 	if err != nil {
 		switch {

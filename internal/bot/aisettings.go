@@ -13,6 +13,7 @@ import (
 	"ashveil/internal/ai"
 	"ashveil/internal/config"
 	"ashveil/internal/db"
+	"ashveil/internal/logx"
 	"ashveil/internal/search"
 )
 
@@ -56,7 +57,7 @@ func (s *aiSettings) chatEnabled() bool {
 	}
 	v, err := s.settings.GetSetting(settingAIChat)
 	if err != nil {
-		fmt.Println("[error] baca setting aichat:", err)
+		logx.Errorf("baca setting aichat: %v", err)
 		return true
 	}
 	return v != "off"
@@ -74,7 +75,7 @@ func (s *aiSettings) chatTTS() bool {
 	}
 	v, err := s.settings.GetSetting(settingAIChatTTS)
 	if err != nil {
-		fmt.Println("[error] baca setting aichat_tts:", err)
+		logx.Errorf("baca setting aichat_tts: %v", err)
 		return false
 	}
 	return v == "on"
@@ -105,7 +106,7 @@ func (s *aiSettings) names() []string {
 	if s != nil && s.settings != nil {
 		v, err := s.settings.GetSetting(settingAINames)
 		if err != nil {
-			fmt.Println("[error] baca setting ainames:", err)
+			logx.Errorf("baca setting ainames: %v", err)
 		} else if names, nerr := normalizeAINames(v); nerr == nil {
 			return names
 		}
@@ -178,7 +179,7 @@ func (s *aiSettings) personalities() map[string]string {
 	}
 	raw, err := s.settings.GetSetting(settingAIPersonalities)
 	if err != nil {
-		fmt.Println("[error] baca setting aipersonalities:", err)
+		logx.Errorf("baca setting aipersonalities: %v", err)
 		return out
 	}
 	raw = strings.TrimSpace(raw)
@@ -187,7 +188,7 @@ func (s *aiSettings) personalities() map[string]string {
 	}
 	var stored map[string]string
 	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
-		fmt.Println("[error] format setting aipersonalities rusak:", err)
+		logx.Errorf("format setting aipersonalities rusak: %v", err)
 		return out
 	}
 	return cleanPersonalities(stored)
@@ -434,7 +435,7 @@ func (s *aiSettings) loadPersonalityBodies() (map[string]string, map[string]stri
 	if legacy := s.legacyPersonalityPath(); fileExists(legacy) {
 		data, err := os.ReadFile(legacy)
 		if err != nil {
-			fmt.Println("[error] baca personalities.md:", err)
+			logx.Errorf("baca personalities.md: %v", err)
 		} else {
 			for k, v := range parsePersonalityMarkdown(string(data), names) {
 				bodies[k] = v
@@ -451,7 +452,7 @@ func (s *aiSettings) loadPersonalityBodies() (map[string]string, map[string]stri
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			fmt.Println("[error] baca kepribadian:", path, err)
+			logx.Errorf("baca kepribadian: %v %v", path, err)
 			continue
 		}
 		body := normalizePersonalityFileContent(string(data))
@@ -459,7 +460,7 @@ func (s *aiSettings) loadPersonalityBodies() (map[string]string, map[string]stri
 			continue
 		}
 		if utf8.RuneCountInString(body) > maxFilePersonalityRunes {
-			fmt.Printf("[warn] kepribadian %s melebihi %d rune, dipotong\n", name, maxFilePersonalityRunes)
+			logx.Warnf("kepribadian %s melebihi %d rune, dipotong", name, maxFilePersonalityRunes)
 		}
 		bodies[key] = truncateRunes(body, maxFilePersonalityRunes)
 		sources[key] = path
@@ -496,12 +497,12 @@ func (s *aiSettings) ensureDefaultPersonas() {
 	}
 	if v, err := s.settings.GetSetting(settingAINames); err == nil && strings.TrimSpace(v) == "" {
 		if err := s.settings.SetSetting(settingAINames, "Ashveil,Jarvis"); err != nil {
-			fmt.Println("[error] simpan nama AI default:", err)
+			logx.Errorf("simpan nama AI default: %v", err)
 		}
 	}
 	if v, err := s.settings.GetSetting(settingAIPersonalities); err == nil && strings.TrimSpace(v) == "" {
 		if err := s.savePersonalities(defaultAIPersonalities); err != nil {
-			fmt.Println("[error] simpan kepribadian AI default:", err)
+			logx.Errorf("simpan kepribadian AI default: %v", err)
 		}
 	}
 }
@@ -527,7 +528,7 @@ func (s *aiSettings) syncWithNames() {
 	pruned := prunePersonalities(personas, s.names())
 	if len(pruned) != len(personas) {
 		if err := s.savePersonalities(pruned); err != nil {
-			fmt.Println("[error] simpan kepribadian setelah ganti nama:", err)
+			logx.Errorf("simpan kepribadian setelah ganti nama: %v", err)
 		}
 	}
 }
@@ -604,7 +605,7 @@ func (s *aiSettings) profileFor(userID string) string {
 	}
 	p, ok, err := s.profiles.GetAIProfile(userID)
 	if err != nil {
-		fmt.Println("[error] baca profil AI:", err)
+		logx.Errorf("baca profil AI: %v", err)
 		return ""
 	}
 	if !ok {

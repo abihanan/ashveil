@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"ashveil/internal/logx"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
@@ -23,7 +24,7 @@ func (b *bot) markRead(ctx context.Context, info types.MessageInfo) {
 		sender = types.EmptyJID
 	}
 	if err := b.wa.MarkRead(mctx, []types.MessageID{info.ID}, info.Timestamp, info.Chat.ToNonAD(), sender); err != nil {
-		fmt.Println("[error] tandai dibaca:", err)
+		logx.Errorf("tandai dibaca: %v", err)
 	}
 }
 
@@ -33,7 +34,7 @@ func (b *bot) groupCategoryOn(chat types.JID, isGroup bool, category string) boo
 	}
 	on, err := b.settings.IsGroupCategoryEnabled(chat.ToNonAD().String(), category)
 	if err != nil {
-		fmt.Println("[error] baca groupsettings:", err)
+		logx.Errorf("baca groupsettings: %v", err)
 		return true
 	}
 	return on

@@ -15,6 +15,7 @@ import (
 
 	"ashveil/internal/commands"
 	"ashveil/internal/db"
+	"ashveil/internal/logx"
 )
 
 // parseGameStartArgs membaca argumen mulai game gaya judi: [taruhan] [level],
@@ -184,7 +185,7 @@ func (b *bot) handleGame(r *cmdRequest, gameKey string) error {
 	defer cancel()
 	data, mime, derr := downloadGameImage(ictx, prompt.ImageURL)
 	if derr != nil {
-		fmt.Println("[error] unduh gambar soal:", derr)
+		logx.Errorf("unduh gambar soal: %v", derr)
 		return b.replyText(ctx, chat, evt, prompt.Caption+"\n"+prompt.ImageURL)
 	}
 	return b.sendImage(ctx, chat, evt, data, mime, prompt.Caption, false)
@@ -210,7 +211,7 @@ func (b *bot) rewardWerewolf(out commands.WWOutcome) {
 	}
 	for _, id := range out.Winners {
 		if _, _, ok := b.addFreeGameCoins(id, commands.GameReward); !ok {
-			fmt.Println("[error] hadiah werewolf gagal dicatat")
+			logx.Errorf("hadiah werewolf gagal dicatat")
 		}
 		b.recordGameStat(id, true)
 	}
@@ -296,7 +297,7 @@ func (b *bot) handleWerewolf(r *cmdRequest) error {
 			}
 			dm := "🐺 Peranmu: " + roleLabel(r.Role) + "\n" + roleHelp(r.Role)
 			if err := b.sendText(ctx, pj, dm); err != nil {
-				fmt.Println("[error] kirim peran werewolf:", err)
+				logx.Errorf("kirim peran werewolf: %v", err)
 				failed = append(failed, r.Name)
 			}
 		}

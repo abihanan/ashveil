@@ -9,6 +9,7 @@ import (
 
 	"ashveil/internal/commands"
 	"ashveil/internal/db"
+	"ashveil/internal/logx"
 )
 
 func formatPriceTrend(price, prev int64) string {
@@ -34,7 +35,7 @@ func (b *bot) marketSeeds() commands.SeedFunc {
 		}
 		seed, err := b.market.MarketSeed(asset, bucket)
 		if err != nil {
-			fmt.Println("[error] seed pasar:", err)
+			logx.Errorf("seed pasar: %v", err)
 			return 0
 		}
 		return seed
@@ -201,7 +202,11 @@ func (b *bot) handleJual(r *cmdRequest) error {
 	}
 	note := b.autoCollectNotice(id, proceeds)
 	if note != "" {
-		newBal, _ = b.wallet.Wallet(id)
+		if bal, err := b.wallet.Wallet(id); err != nil {
+			logx.Warnf("baca saldo setelah jual aset: %v", err)
+		} else {
+			newBal = bal
+		}
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf(
 		"💰 Berhasil jual %d %s @ %d koin = %d koin (%s%d).%s\n🪙 Saldo sekarang: %d koin",

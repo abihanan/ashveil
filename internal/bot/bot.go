@@ -26,6 +26,7 @@ import (
 	"ashveil/internal/config"
 	"ashveil/internal/db"
 	"ashveil/internal/guard"
+	"ashveil/internal/logx"
 	"ashveil/internal/media"
 	"ashveil/internal/search"
 )
@@ -142,7 +143,7 @@ func Run() error {
 	if cfg.GeminiModel != "" {
 		modelState = "terisi"
 	}
-	fmt.Printf("[info] konfigurasi: OWNER_NUMBER=%s GEMINI_MODEL=%s TTS_TEMPO=%g\n", ownerState, modelState, cfg.TTSTempo)
+	logx.Infof("konfigurasi: OWNER_NUMBER=%s GEMINI_MODEL=%s TTS_TEMPO=%g", ownerState, modelState, cfg.TTSTempo)
 
 	store, err := db.Open("ashveil.db")
 	if err != nil {
@@ -158,7 +159,7 @@ func Run() error {
 	if mode == "" {
 		mode = "public"
 	}
-	fmt.Println("[info] mode bot:", mode)
+	logx.Infof("mode bot: %v", mode)
 
 	ctx := context.Background()
 	container, err := sqlstore.New(ctx, "sqlite", "file:whatsmeow.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(10000)", nil)
@@ -183,11 +184,11 @@ func Run() error {
 	if cfg.SearxURL != "" {
 		s, err := search.NewSearxNG(cfg.SearxURL)
 		if err != nil {
-			fmt.Println("[warn] SEARXNG_URL tidak valid, pencarian web dimatikan")
+			logx.Warnf("SEARXNG_URL tidak valid, pencarian web dimatikan")
 		} else {
 			searcher = s
 			reader = search.NewReadabilityReader()
-			fmt.Println("[info] pencarian web SearxNG aktif")
+			logx.Infof("pencarian web SearxNG aktif")
 		}
 	}
 	b := &bot{
@@ -215,11 +216,11 @@ func Run() error {
 	bodies, sources := b.aiSettings.loadPersonalityBodies()
 	switch n := len(bodies); {
 	case n > 0:
-		fmt.Printf("[info] kepribadian dimuat untuk %d nama AI dari %s\n", n, personalitySourcePaths(sources))
+		logx.Infof("kepribadian dimuat untuk %d nama AI dari %s", n, personalitySourcePaths(sources))
 	case !b.aiSettings.hasPersonalityFiles():
-		fmt.Printf("[warn] folder %s dan file %s tidak ditemukan (dicari dari folder kerja bot dan folder binary), kepribadian AI memakai bawaan database/perintah\n", b.aiSettings.personalityDirPath(), b.aiSettings.legacyPersonalityPath())
+		logx.Warnf("folder %s dan file %s tidak ditemukan (dicari dari folder kerja bot dan folder binary), kepribadian AI memakai bawaan database/perintah", b.aiSettings.personalityDirPath(), b.aiSettings.legacyPersonalityPath())
 	default:
-		fmt.Printf("[warn] file kepribadian ada tapi tidak ada yang cocok dengan nama AI aktif (%s)\n", strings.Join(b.aiSettings.names(), ", "))
+		logx.Warnf("file kepribadian ada tapi tidak ada yang cocok dengan nama AI aktif (%s)", strings.Join(b.aiSettings.names(), ", "))
 	}
 
 	client.AddEventHandler(b.handleEvent)
@@ -249,7 +250,7 @@ func Run() error {
 	}()
 
 	<-runCtx.Done()
-	fmt.Println("Menghentikan bot...")
+	logx.Infof("Menghentikan bot...")
 	b.handlerMu.Lock()
 	b.stopping = true
 	b.handlerMu.Unlock()
@@ -258,7 +259,7 @@ func Run() error {
 	select {
 	case <-reminderDone:
 	case <-time.After(2 * time.Second):
-		fmt.Println("[warn] loop pengingat belum selesai saat berhenti")
+		logx.Warnf("loop pengingat belum selesai saat berhenti")
 	}
 	waitDone := make(chan struct{})
 	go func() {
@@ -268,21 +269,21 @@ func Run() error {
 	select {
 	case <-waitDone:
 	case <-time.After(5 * time.Second):
-		fmt.Println("[warn] masih ada pesan yang diproses saat berhenti")
+		logx.Warnf("masih ada pesan yang diproses saat berhenti")
 	}
 	b.cleanupState(time.Now())
 	if err := container.Close(); err != nil {
-		fmt.Println("[error] menutup sesi WhatsApp:", err)
+		logx.Errorf("menutup sesi WhatsApp: %v", err)
 	}
 	containerClosed = true
 	if err := store.Close(); err != nil {
-		fmt.Println("[error] menutup database:", err)
+		logx.Errorf("menutup database: %v", err)
 	}
 	storeClosed = true
-	fmt.Println("[info] bot berhenti dengan rapi")
+	logx.Infof("bot berhenti dengan rapi")
 	if b.takeRestart() {
 		if err := startRestartedProcess(); err != nil {
-			fmt.Println("[error] restart:", err)
+			logx.Errorf("restart: %v", err)
 		}
 	}
 	return nil
@@ -293,23 +294,23 @@ func (b *bot) pair() bool {
 	wa := b.wa.(*waClient)
 	qrChan, err := wa.GetQRChannel(context.Background())
 	if err != nil {
-		fmt.Println("Gagal menyiapkan QR:", err)
+		logx.Errorf("Gagal menyiapkan QR: %v", err)
 		return false
 	}
 	if err := wa.Connect(); err != nil {
-		fmt.Println("Gagal terhubung:", err)
+		logx.Errorf("Gagal terhubung: %v", err)
 		return false
 	}
 	for item := range qrChan {
 		switch item.Event {
 		case "code":
-			fmt.Println("Scan QR berikut dari WhatsApp > Perangkat Tertaut:")
+			logx.Infof("Scan QR berikut dari WhatsApp > Perangkat Tertaut:")
 			qrterminal.GenerateHalfBlock(item.Code, qrterminal.L, os.Stdout)
 		case "success":
-			fmt.Println("Pairing berhasil.")
+			logx.Successf("Pairing berhasil.")
 			return true
 		default:
-			fmt.Println("Pairing gagal:", item.Event)
+			logx.Warnf("Pairing gagal: %v", item.Event)
 			return false
 		}
 	}
@@ -333,12 +334,12 @@ func (b *bot) handleEvent(evt any) {
 	case *events.Presence:
 		b.updatePresence(v)
 	case *events.Connected:
-		fmt.Println("Bot terhubung")
+		logx.Successf("Bot terhubung")
 		go b.flushReminders()
 	case *events.Disconnected:
-		fmt.Println("Koneksi terputus, menyambung ulang...")
+		logx.Warnf("Koneksi terputus, menyambung ulang...")
 	case *events.LoggedOut:
-		fmt.Println("Sesi logout. Hapus whatsmeow.db lalu jalankan ulang bot untuk scan QR.")
+		logx.Errorf("Sesi logout. Hapus whatsmeow.db lalu jalankan ulang bot untuk scan QR.")
 	}
 }
 
@@ -369,15 +370,15 @@ func (b *bot) flushReminders() {
 	now := time.Now().UnixMilli()
 	due, err := b.reminders.DueReminders(now)
 	if err != nil {
-		fmt.Println("[error] ambil pengingat:", err)
+		logx.Errorf("ambil pengingat: %v", err)
 		return
 	}
 	for _, r := range due {
 		jid, err := types.ParseJID(r.JID)
 		if err != nil {
-			fmt.Println("[error] JID pengingat tidak valid:", err)
+			logx.Errorf("JID pengingat tidak valid: %v", err)
 			if err := b.reminders.DeleteReminder(r.ID); err != nil {
-				fmt.Println("[error] hapus pengingat:", err)
+				logx.Errorf("hapus pengingat: %v", err)
 			}
 			continue
 		}
@@ -390,11 +391,13 @@ func (b *bot) flushReminders() {
 		err = b.wa.SendMessage(ctx, jid, &waE2E.Message{Conversation: proto.String(text)})
 		cancel()
 		if err != nil {
-			fmt.Println("[error] kirim pengingat:", err)
+			logx.Errorf("kirim pengingat: %v", err)
 			continue
 		}
 		if err := b.reminders.DeleteReminder(r.ID); err != nil {
-			fmt.Println("[error] hapus pengingat:", err)
+			logx.Errorf("hapus pengingat: %v", err)
+		} else {
+			logx.Successf("pengingat terkirim chat=%s", chatKind(jid.Server == types.GroupServer, jid))
 		}
 	}
 	b.flushOverdueLoans()
@@ -403,22 +406,25 @@ func (b *bot) flushReminders() {
 func (b *bot) handleMessage(evt *events.Message) {
 	defer func() {
 		if r := recover(); r != nil {
-			fmt.Println("[error] panic saat memproses pesan:", r)
-			fmt.Println(string(debug.Stack()))
+			logx.Errorf("panic saat memproses pesan: %v", r)
+			logx.Errorf("stack: %s", strings.TrimSpace(string(debug.Stack())))
 		}
 	}()
 	if evt.Info.IsFromMe && evt.Message != nil {
 		if cmd, _ := guard.ParseCommand(messageText(evt.Message)); cmd != "" {
-			fmt.Printf("[info] pesan fromMe diabaikan: cmd=.%s\n", cmd)
+			logx.Infof("pesan fromMe diabaikan: cmd=.%s", cmd)
 		}
 	}
 	if err := b.processMessage(evt); err != nil {
 		cmd, _ := guard.ParseCommand(messageText(evt.Message))
-		fmt.Printf("[error] proses pesan (cmd=.%s): %v\n", cmd, err)
+		// Error perintah sudah dicatat handleCommand beserta durasinya.
+		if cmd == "" {
+			logx.Errorf("proses pesan: %v", err)
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if err := b.replyText(ctx, evt.Info.Chat, evt, genericError); err != nil {
-			fmt.Println("[error] kirim pesan error:", err)
+			logx.Errorf("kirim pesan error: %v", err)
 		}
 	}
 }
@@ -472,7 +478,7 @@ func (b *bot) processMessage(evt *events.Message) error {
 		if cmd != "" {
 			label = "cmd=." + cmd
 		}
-		fmt.Printf("[info] pesan lama sebelum bot start diabaikan: %s chat=%s %s\n",
+		logx.Infof("pesan lama sebelum bot start diabaikan: %s chat=%s %s",
 			label, chatKind(isGroup, chat), senderInfo(info))
 		return nil
 	}
@@ -481,25 +487,31 @@ func (b *bot) processMessage(evt *events.Message) error {
 	}
 	if b.selfModeEnabled() && !b.isOwner(info) {
 		if cmd != "" {
-			fmt.Printf("[info] diabaikan: mode self dan pengirim bukan owner (cmd=.%s chat=%s %s)\n",
+			logx.Infof("diabaikan: mode self dan pengirim bukan owner (cmd=.%s chat=%s %s)",
 				cmd, chatKind(isGroup, chat), senderInfo(info))
 		}
 		return nil
 	}
 	if s, blocked := b.activeSanctionForSender(info); blocked && !b.isOwner(info) {
-		fmt.Printf("[info] diabaikan: pengirim %s chat=%s %s\n",
+		logx.Infof("diabaikan: pengirim %s chat=%s %s",
 			sanctionLabel(s.Kind), chatKind(isGroup, chat), senderInfo(info))
 		return nil
 	}
 
 	if cmd != "" {
 		if isAICommand(cmd) && b.gameAILocked(chat, info, isGroup) {
-			return b.replyText(ctx, chat, evt, "Game masih berjalan. AI dinonaktifkan sementara sampai game selesai.")
+			logx.Warnf("perintah .%s diblokir: game masih berjalan chat=%s %s",
+				cmd, chatKind(isGroup, chat), senderInfo(info))
+			if err := b.replyText(ctx, chat, evt, "Game masih berjalan. AI dinonaktifkan sementara sampai game selesai."); err != nil {
+				logx.Errorf("balas kunci game .%s: %v", cmd, err)
+				return err
+			}
+			return nil
 		}
 		if cmd != "afk" {
 			b.clearAFKIfSet(ctx, evt, chat, info)
 		}
-		fmt.Printf("[info] perintah .%s: chat=%s %s owner=%v\n",
+		logx.Infof("perintah .%s: chat=%s %s owner=%v",
 			cmd, chatKind(isGroup, chat), senderInfo(info), b.isOwner(info))
 		return b.handleCommand(ctx, evt, chat, isGroup, cmd, args, info)
 	}
@@ -521,6 +533,7 @@ func (b *bot) processMessage(evt *events.Message) error {
 		if isGroup {
 			chatKey := chat.ToNonAD().String()
 			if res := b.games.AnswerKuisGroup(chatKey, walletID(info), playerName(info), text); res.Handled {
+				logx.Infof("jawaban kuis grup diproses chat=%s %s", chatKind(isGroup, chat), senderInfo(info))
 				return b.replyGroupKuisResult(ctx, chat, evt, res)
 			}
 		}
@@ -528,6 +541,7 @@ func (b *bot) processMessage(evt *events.Message) error {
 		staked := b.games.RewardStaked(key)
 		reply, handled, done, won := b.games.Answer(key, text)
 		if handled {
+			logx.Infof("jawaban game diproses chat=%s %s selesai=%v menang=%v", chatKind(isGroup, chat), senderInfo(info), done, won)
 			return b.finishGame(ctx, chat, evt, info, reply, done, won, reward, staked)
 		}
 	}
@@ -568,28 +582,46 @@ func (b *bot) processMessage(evt *events.Message) error {
 		return nil
 	}
 	if msg := inputLimitError(evt.Message); msg != "" {
+		logx.Warnf("pesan AI ditolak: input melebihi batas chat=%s %s", chatKind(isGroup, chat), senderInfo(info))
 		return b.replyText(ctx, chat, evt, msg)
 	}
+	start := time.Now()
+	logx.Infof("AI chat: chat=%s %s nama=%q", chatKind(isGroup, chat), senderInfo(info), calledName)
 	actx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	answer, err := b.ai.AskWithProfileAs(actx, historyKey(info), clean, quotedText(ci), b.aiSettings.profileFor(walletID(info)), calledName)
 	if err != nil {
 		return err
 	}
+	logx.Successf("AI chat menjawab (%s) chat=%s %s", time.Since(start).Round(time.Millisecond), chatKind(isGroup, chat), senderInfo(info))
 	return b.replyChatAnswer(ctx, chat, evt, answer)
 }
 
 func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types.JID, isGroup bool, cmd, args string, info types.MessageInfo) error {
+	start := time.Now()
+	err := b.runCommand(ctx, evt, chat, isGroup, cmd, args, info)
+	dur := time.Since(start).Round(time.Millisecond)
+	if err != nil {
+		logx.Errorf("perintah .%s gagal (%s): %v", cmd, dur, err)
+		return err
+	}
+	logx.Successf("perintah .%s selesai (%s)", cmd, dur)
+	return nil
+}
+
+func (b *bot) runCommand(ctx context.Context, evt *events.Message, chat types.JID, isGroup bool, cmd, args string, info types.MessageInfo) error {
 	if msg := inputLimitError(evt.Message); msg != "" {
+		logx.Warnf("perintah .%s ditolak: input melebihi batas chat=%s %s",
+			cmd, chatKind(isGroup, chat), senderInfo(info))
 		return b.replyText(ctx, chat, evt, msg)
 	}
 	entry, ok := commandLookup[cmd]
 	if !ok {
 		// perintah tak dikenal: di pribadi beri petunjuk, di grup diam saja
+		logx.Warnf("perintah tidak dikenal: .%s chat=%s %s", cmd, chatKind(isGroup, chat), senderInfo(info))
 		if !isGroup {
 			return b.replyText(ctx, chat, evt, "Perintah tidak dikenal. Ketik .menu untuk lihat daftar perintah.")
 		}
-		fmt.Printf("[info] perintah tidak dikenal di grup: .%s\n", cmd)
 		return nil
 	}
 	return entry.Handler(b, &cmdRequest{
@@ -662,7 +694,11 @@ func (b *bot) handleSticker(r *cmdRequest) error {
 		if err != nil {
 			return b.replyText(ctx, chat, evt, "Gambar tidak bisa dijadikan stiker.")
 		}
-		return b.sendSticker(sctx, chat, evt, b.stickerExif(sticker), false)
+		err = b.sendSticker(sctx, chat, evt, b.stickerExif(sticker), false)
+		if err == nil {
+			logx.Successf("stiker gambar dikirim chat=%s %s", chatKind(r.isGroup, chat), senderInfo(r.info))
+		}
+		return err
 	}
 
 	vs, ok := videoSource(evt.Message)
@@ -699,7 +735,7 @@ func (b *bot) handleSticker(r *cmdRequest) error {
 	audio, audioErr := b.media.VideoToStickerAudio(sctx, buf)
 	if wantSound {
 		if audioErr != nil {
-			fmt.Println("[error] ambil suara video stiker:", audioErr)
+			logx.Errorf("ambil suara video stiker: %v", audioErr)
 			return b.replyText(ctx, chat, evt, "Suara video tidak bisa diambil: "+stickerAudioErrorText(audioErr))
 		}
 		return b.finishVideoSticker(sctx, chat, evt, buf, audio)

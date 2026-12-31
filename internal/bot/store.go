@@ -1,9 +1,8 @@
 package bot
 
 import (
-	"fmt"
-
 	"ashveil/internal/db"
+	"ashveil/internal/logx"
 )
 
 // initialBotPool adalah modal awal kas bot supaya taruhan yang menang tetap
@@ -30,9 +29,9 @@ func attachStore(b *bot, store *db.DB) {
 	seeded, err := store.GetSetting("bot_pool_seeded")
 	if err == nil && seeded == "" {
 		if err := store.AddBotPool(initialBotPool); err != nil {
-			fmt.Println("[error] isi kas bot awal:", err)
+			logx.Errorf("isi kas bot awal: %v", err)
 		} else if err := store.SetSetting("bot_pool_seeded", "1"); err != nil {
-			fmt.Println("[error] tandai kas bot awal:", err)
+			logx.Errorf("tandai kas bot awal: %v", err)
 		}
 	}
 }

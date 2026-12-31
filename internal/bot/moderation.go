@@ -12,6 +12,7 @@ import (
 	"ashveil/internal/commands"
 	"ashveil/internal/db"
 	"ashveil/internal/guard"
+	"ashveil/internal/logx"
 )
 
 const maxSanctionReasonRunes = 200
@@ -49,7 +50,7 @@ func (b *bot) activeSanctionForSender(info types.MessageInfo) (db.Sanction, bool
 	for _, id := range moderationUserIDs(info) {
 		s, ok, err := b.moderation.GetSanction(id, now)
 		if err != nil {
-			fmt.Println("[error] baca sanksi pengguna:", err)
+			logx.Errorf("baca sanksi pengguna: %v", err)
 			continue
 		}
 		if ok {
@@ -140,7 +141,7 @@ func formatSanctionTime(ms int64) string {
 
 func (b *bot) handleBan(r *cmdRequest) error {
 	ctx, evt, chat, args, isGroup := r.ctx, r.evt, r.chat, r.args, r.isGroup
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	const usage = "Pakai: .ban @member [alasan], reply pesan member dengan .ban [alasan], atau .ban 628xxxx [alasan]"
@@ -171,7 +172,7 @@ func (b *bot) handleBan(r *cmdRequest) error {
 
 func (b *bot) handleUnban(r *cmdRequest) error {
 	ctx, evt, chat, args, isGroup := r.ctx, r.evt, r.chat, r.args, r.isGroup
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	raw, _, ok := moderationTarget(evt, args)
@@ -203,7 +204,7 @@ func (b *bot) handleUnban(r *cmdRequest) error {
 
 func (b *bot) handleTimeout(r *cmdRequest) error {
 	ctx, evt, chat, args, isGroup := r.ctx, r.evt, r.chat, r.args, r.isGroup
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	const usage = "Pakai: .timeout @member <durasi> [alasan] (contoh: .timeout @member 10m spam; satuan s/m/h/d, maks. 30 hari)"
@@ -249,7 +250,7 @@ func (b *bot) handleTimeout(r *cmdRequest) error {
 
 func (b *bot) handleUntimeout(r *cmdRequest) error {
 	ctx, evt, chat, args, isGroup := r.ctx, r.evt, r.chat, r.args, r.isGroup
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	raw, _, ok := moderationTarget(evt, args)
@@ -281,7 +282,7 @@ func (b *bot) handleUntimeout(r *cmdRequest) error {
 
 func (b *bot) handleWarn(r *cmdRequest) error {
 	ctx, evt, chat, args, isGroup := r.ctx, r.evt, r.chat, r.args, r.isGroup
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	const usage = "Pakai: .warn @member [alasan], reply pesan member dengan .warn [alasan], atau .warn 628xxxx [alasan]"
@@ -313,7 +314,7 @@ func (b *bot) handleWarn(r *cmdRequest) error {
 
 func (b *bot) handleUnwarn(r *cmdRequest) error {
 	ctx, evt, chat, args, isGroup := r.ctx, r.evt, r.chat, r.args, r.isGroup
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	raw, _, ok := moderationTarget(evt, args)
@@ -339,7 +340,7 @@ func (b *bot) handleUnwarn(r *cmdRequest) error {
 
 func (b *bot) handleWarns(r *cmdRequest) error {
 	ctx, evt, chat, args, isGroup := r.ctx, r.evt, r.chat, r.args, r.isGroup
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	raw, _, ok := moderationTarget(evt, args)
@@ -382,7 +383,7 @@ func (b *bot) handleWarns(r *cmdRequest) error {
 
 func (b *bot) handleListSanction(r *cmdRequest) error {
 	ctx, evt, chat := r.ctx, r.evt, r.chat
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	if b.moderation == nil {
@@ -420,7 +421,7 @@ func (b *bot) handleListSanction(r *cmdRequest) error {
 
 func (b *bot) handleCheckUser(r *cmdRequest) error {
 	ctx, evt, chat, args, isGroup := r.ctx, r.evt, r.chat, r.args, r.isGroup
-	if !b.isOwner(evt.Info) {
+	if !b.requireOwner(r) {
 		return nil
 	}
 	raw, _, ok := moderationTarget(evt, args)

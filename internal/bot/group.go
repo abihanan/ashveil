@@ -15,6 +15,7 @@ import (
 
 	"ashveil/internal/commands"
 	"ashveil/internal/guard"
+	"ashveil/internal/logx"
 )
 
 func (b *bot) groupMembers(ctx context.Context, chat types.JID) ([]guard.Member, *types.GroupInfo, error) {
@@ -34,11 +35,12 @@ func (b *bot) cekAdminGrup(ctx context.Context, evt *events.Message, chat types.
 	}
 	members, ginfo, err := b.groupMembers(ctx, chat)
 	if err != nil {
-		fmt.Println("[error] ambil info grup:", err)
+		logx.Errorf("ambil info grup: %v", err)
 		return nil, nil, false, b.replyText(ctx, chat, evt, "Gagal membaca info grup. Coba lagi sebentar lagi ya.")
 	}
 	senderUsers := senderUserParts(info)
 	if !guard.IsOwner(senderUsers, b.cfg.OwnerNumber) && !guard.IsGroupAdmin(members, senderUsers) {
+		logx.Warnf("aksi grup ditolak: pengirim bukan admin chat=%s %s", chatKind(true, chat), senderInfo(info))
 		return nil, nil, false, b.replyText(ctx, chat, evt, "Hanya admin grup atau pemilik bot yang bisa memakai perintah ini.")
 	}
 	return members, ginfo, true, nil
@@ -53,6 +55,7 @@ func (b *bot) cekAksiGrup(ctx context.Context, evt *events.Message, chat types.J
 	}
 	botMember, okBot := guard.FindMember(members, b.botUserParts())
 	if !okBot || !(botMember.IsAdmin || botMember.IsSuperAdmin) {
+		logx.Warnf("aksi grup ditolak: bot bukan admin untuk %s chat=%s", aksi, chatKind(true, chat))
 		return nil, nil, false, b.replyText(ctx, chat, evt, "Bot harus jadi admin grup dulu untuk "+aksi+".")
 	}
 	return members, ginfo, true, nil
@@ -88,7 +91,7 @@ func (b *bot) handleKick(r *cmdRequest) error {
 	}
 	res, err := b.wa.UpdateGroupParticipants(gctx, chat.ToNonAD(), []types.JID{targetJID}, whatsmeow.ParticipantChangeRemove)
 	if err != nil {
-		fmt.Println("[error] keluarkan member:", err)
+		logx.Errorf("keluarkan member: %v", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengeluarkan member. Pastikan bot masih admin grup.")
 	}
 	if len(res) > 0 && res[0].Error != 0 {
@@ -121,7 +124,7 @@ func (b *bot) handleAdd(r *cmdRequest) error {
 	}
 	res, err := b.wa.UpdateGroupParticipants(gctx, chat.ToNonAD(), []types.JID{targetJID}, whatsmeow.ParticipantChangeAdd)
 	if err != nil {
-		fmt.Println("[error] tambah member:", err)
+		logx.Errorf("tambah member: %v", err)
 		return b.replyText(ctx, chat, evt, "Gagal menambah member. Pastikan bot masih admin grup dan nomor valid.")
 	}
 	if len(res) > 0 && res[0].Error != 0 {
@@ -181,7 +184,7 @@ func (b *bot) handleRole(r *cmdRequest) error {
 	}
 	res, err := b.wa.UpdateGroupParticipants(gctx, chat.ToNonAD(), []types.JID{targetJID}, action)
 	if err != nil {
-		fmt.Println("[error] ubah peran member:", err)
+		logx.Errorf("ubah peran member: %v", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengubah peran member. Pastikan bot masih admin grup.")
 	}
 	if len(res) > 0 && res[0].Error != 0 {
@@ -252,7 +255,7 @@ func (b *bot) handleSetName(r *cmdRequest) error {
 		return err
 	}
 	if err := b.wa.SetGroupName(gctx, chat.ToNonAD(), name); err != nil {
-		fmt.Println("[error] ganti nama grup:", err)
+		logx.Errorf("ganti nama grup: %v", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengganti nama grup. Pastikan bot masih admin grup.")
 	}
 	return b.replyText(ctx, chat, evt, "Nama grup sudah diganti.")
@@ -273,7 +276,7 @@ func (b *bot) handleSetDesc(r *cmdRequest) error {
 		return err
 	}
 	if err := b.wa.SetGroupTopic(gctx, chat.ToNonAD(), "", "", desc); err != nil {
-		fmt.Println("[error] ganti deskripsi grup:", err)
+		logx.Errorf("ganti deskripsi grup: %v", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengganti deskripsi grup. Pastikan bot masih admin grup.")
 	}
 	return b.replyText(ctx, chat, evt, "Deskripsi grup sudah diganti.")
@@ -302,7 +305,7 @@ func (b *bot) handleSetPPGroup(r *cmdRequest) error {
 		return b.replyText(ctx, chat, evt, "Gambar tidak bisa dipakai sebagai foto grup.")
 	}
 	if _, err := b.wa.SetGroupPhoto(gctx, chat.ToNonAD(), jpeg); err != nil {
-		fmt.Println("[error] ganti foto grup:", err)
+		logx.Errorf("ganti foto grup: %v", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengganti foto grup. Pastikan bot masih admin grup.")
 	}
 	return b.replyText(ctx, chat, evt, "Foto grup sudah diganti.")
@@ -321,7 +324,7 @@ func (b *bot) handleEditInfo(r *cmdRequest) error {
 	}
 	locked := opt == "close"
 	if err := b.wa.SetGroupLocked(gctx, chat.ToNonAD(), locked); err != nil {
-		fmt.Println("[error] atur edit info grup:", err)
+		logx.Errorf("atur edit info grup: %v", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengatur info grup. Pastikan bot masih admin grup.")
 	}
 	if locked {
@@ -343,7 +346,7 @@ func (b *bot) handleGroupOpenClose(r *cmdRequest) error {
 	}
 	closeGroup := opt == "close"
 	if err := b.wa.SetGroupAnnounce(gctx, chat.ToNonAD(), closeGroup); err != nil {
-		fmt.Println("[error] atur buka/tutup grup:", err)
+		logx.Errorf("atur buka/tutup grup: %v", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengatur grup. Pastikan bot masih admin grup.")
 	}
 	if closeGroup {
@@ -369,7 +372,7 @@ func (b *bot) handleLinkGroup(r *cmdRequest) error {
 	}
 	link, err := b.wa.GetGroupInviteLink(gctx, chat.ToNonAD(), false)
 	if err != nil {
-		fmt.Println("[error] ambil link grup:", err)
+		logx.Errorf("ambil link grup: %v", err)
 		return b.replyText(ctx, chat, evt, "Gagal mengambil link grup. Pastikan bot masih admin grup.")
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf("Link grup %s:\n%s", ginfo.Name, inviteLink(link)))
@@ -384,7 +387,7 @@ func (b *bot) handleRevoke(r *cmdRequest) error {
 	}
 	link, err := b.wa.GetGroupInviteLink(gctx, chat.ToNonAD(), true)
 	if err != nil {
-		fmt.Println("[error] reset link grup:", err)
+		logx.Errorf("reset link grup: %v", err)
 		return b.replyText(ctx, chat, evt, "Gagal mereset link grup. Pastikan bot masih admin grup.")
 	}
 	return b.replyText(ctx, chat, evt, "Link lama sudah tidak berlaku. Link baru:\n"+inviteLink(link))
@@ -417,7 +420,7 @@ func (b *bot) handleOpenCloseTime(r *cmdRequest) error {
 		tctx, tcancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer tcancel()
 		if err := b.wa.SetGroupAnnounce(tctx, jid, closing); err != nil {
-			fmt.Println("[error] jadwal buka/tutup grup:", err)
+			logx.Errorf("jadwal buka/tutup grup: %v", err)
 			return
 		}
 		text := "*Tepat waktu* grup dibuka oleh admin\nsekarang member dapat mengirim pesan"
@@ -425,7 +428,7 @@ func (b *bot) handleOpenCloseTime(r *cmdRequest) error {
 			text = "*Tepat waktu* grup ditutup oleh admin\nsekarang hanya admin yang dapat mengirim pesan"
 		}
 		if err := b.sendText(tctx, jid, text); err != nil {
-			fmt.Println("[error] kirim pesan jadwal grup:", err)
+			logx.Errorf("kirim pesan jadwal grup: %v", err)
 		}
 	})
 	return nil
@@ -483,7 +486,7 @@ func (b *bot) handleListOnline(r *cmdRequest) error {
 	defer cancel()
 	members, _, err := b.groupMembers(gctx, chat)
 	if err != nil {
-		fmt.Println("[error] ambil info grup:", err)
+		logx.Errorf("ambil info grup: %v", err)
 		return b.replyText(ctx, chat, evt, "Gagal membaca info grup. Coba lagi sebentar lagi ya.")
 	}
 	_ = b.wa.SendPresence(gctx, types.PresenceAvailable)

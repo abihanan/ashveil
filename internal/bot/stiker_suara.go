@@ -3,7 +3,6 @@ package bot
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"ashveil/internal/commands"
+	"ashveil/internal/logx"
 	"ashveil/internal/media"
 )
 
@@ -135,6 +135,14 @@ func (b *bot) handleStickerChoice(ctx context.Context, evt *events.Message, chat
 	if !ok {
 		return false, nil
 	}
+	label := "gif"
+	switch action {
+	case stickerChoiceSound:
+		label = "bersuara"
+	case stickerChoiceCancel:
+		label = "batal"
+	}
+	logx.Infof("pilihan stiker: %s chat=%s %s", label, chatKind(chat.Server == types.GroupServer, chat), senderInfo(info))
 	if action == stickerChoiceCancel {
 		return true, b.replyText(ctx, chat, evt, "Pilihan stiker dibatalkan.")
 	}
@@ -148,7 +156,7 @@ func (b *bot) handleStickerChoice(ctx context.Context, evt *events.Message, chat
 		var err error
 		audio, err = b.media.VideoToStickerAudio(sctx, video)
 		if err != nil {
-			fmt.Println("[error] ambil suara video stiker:", err)
+			logx.Errorf("ambil suara video stiker: %v", err)
 			return true, b.replyText(sctx, chat, evt, "Suara video tidak bisa diambil: "+stickerAudioErrorText(err))
 		}
 	}
@@ -170,9 +178,15 @@ func (b *bot) finishVideoSticker(ctx context.Context, chat types.JID, evt *event
 	}
 	sticker = b.stickerExif(sticker)
 	if len(audio) > 0 {
-		return b.sendSoundSticker(ctx, chat, evt, sticker, audio, true)
+		err = b.sendSoundSticker(ctx, chat, evt, sticker, audio, true)
+	} else {
+		err = b.sendSticker(ctx, chat, evt, sticker, true)
 	}
-	return b.sendSticker(ctx, chat, evt, sticker, true)
+	if err == nil {
+		logx.Successf("stiker video dikirim: bersuara=%v chat=%s %s",
+			len(audio) > 0, chatKind(chat.Server == types.GroupServer, chat), senderInfo(evt.Info))
+	}
+	return err
 }
 
 // sendSoundSticker mengunggah stiker dan audio Ogg Opus terpisah, lalu
