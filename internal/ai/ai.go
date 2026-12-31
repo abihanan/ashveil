@@ -35,6 +35,14 @@ const (
 
 const defaultAIName = "Ashveil"
 
+// MaxImageBytes membatasi ukuran satu gambar yang dikirim ke model AI.
+const MaxImageBytes = 10 << 20
+
+var (
+	ErrImageEmpty    = errors.New("gambar kosong")
+	ErrImageTooLarge = errors.New("gambar terlalu besar")
+)
+
 // Bagian gaya bicara bawaan hanya dipakai kalau nama AI tidak punya isi
 // personalities.md; aturan selalu ditambahkan di prompt akhir.
 const systemPromptIntro = `, asisten AI di WhatsApp yang ramah, hangat, dan asyik diajak ngobrol, di chat pribadi maupun grup.`
@@ -837,6 +845,12 @@ func (c *Client) AskImage(ctx context.Context, question string, img []byte, mime
 }
 
 func (c *Client) AskImageWithProfile(ctx context.Context, question string, img []byte, mime, profile string) (string, error) {
+	if len(img) == 0 {
+		return "", ErrImageEmpty
+	}
+	if len(img) > MaxImageBytes {
+		return "", ErrImageTooLarge
+	}
 	res, err := c.generate(ctx, withUserProfile(c.systemWithData(), profile), []content{{Role: "user", Parts: []part{
 		{Text: truncate(question, 1000)},
 		{InlineData: &inlineData{MimeType: mime, Data: base64.StdEncoding.EncodeToString(img)}},

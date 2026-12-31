@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ashveil · Peta Fitur Berikutnya</title>
+<style>
+  :root {
+    --paper: #eef3ef;
+    --surface: #fbfdfb;
+    --ink: #14211b;
+    --muted: #5b6d63;
+    --line: #cddad1;
+    --pine: #174d3a;
+    --pine-soft: #dcebe2;
+    --rust: #b4472a;
+    --rust-soft: #f5e2da;
+    --mustard: #9a6b10;
+    --mustard-soft: #f5ebd2;
+    --radius: 10px;
+    --shadow: 0 18px 40px -30px rgba(20, 33, 27, 0.45);
+  }
+
+  * { box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    margin: 0;
+    background:
+      linear-gradient(90deg, rgba(23, 77, 58, 0.045) 1px, transparent 1px) 0 0 / 28px 28px,
+      linear-gradient(rgba(23, 77, 58, 0.045) 1px, transparent 1px) 0 0 / 28px 28px,
+      var(--paper);
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 16px;
+    line-height: 1.55;
+  }
+
+  a { color: var(--pine); }
+
+  .page {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0 24px 72px;
+  }
+
+  header.hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(220px, 0.8fr);
+    gap: 36px;
+    align-items: end;
+    padding: 64px 0 32px;
+    border-bottom: 2px solid var(--ink);
+  }
+
+  .kicker {
+    margin: 0 0 14px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--pine);
+  }
+
+  h1 {
+    margin: 0;
+    font-family: Cambria, Georgia, serif;
+    font-size: clamp(2.4rem, 6vw, 4.6rem);
+    font-weight: 700;
+    line-height: 0.98;
+    letter-spacing: -0.02em;
+    max-width: 12ch;
+  }
+
+  .lede {
+    margin: 22px 0 0;
+    max-width: 62ch;
+    font-size: 1.06rem;
+    color: var(--muted);
+  }
+
+  .hero-meta {
+    border-left: 2px solid var(--line);
+    padding-left: 20px;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  .hero-meta p { margin: 0 0 10px; }
+  .hero-meta strong { color: var(--ink); }
+
+  .principles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    margin: 28px 0 44px;
+  }
+
+  .principle {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--pine);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    box-shadow: var(--shadow);
+  }
+
+  .principle h2 {
+    margin: 0 0 6px;
+    font-size: 0.95rem;
+  }
+
+  .principle p {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 28px;
+    padding: 14px 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .toolbar-label {
+    margin-right: 4px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--muted);
+  }
+
+  .chip {
+    appearance: none;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--ink);
+    border-radius: 999px;
+    padding: 6px 14px;
+    font: inherit;
+    font-size: 0.84rem;
+    cursor: pointer;
+  }
+
+  .chip:hover { border-color: var(--pine); }
+  .chip[aria-pressed="true"] {
+    background: var(--pine);
+    border-color: var(--pine);
+    color: #fff;
+  }
+
+  .progress {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.84rem;
+    color: var(--muted);
+  }
+
+  .progress-bar {
+    width: 120px;
+    height: 6px;
+    background: var(--line);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .progress-bar span {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: var(--pine);
+    transition: width 0.2s ease;
+  }
+
+  .tier {
+    margin: 0 0 40px;
+  }
+
+  .tier-head {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    margin: 0 0 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .tier-num {
+    font-family: Cambria, Georgia, serif;
+    font-size: 1.8rem;
+    font-weight: 700;
+    color: var(--rust);
+    line-height: 1;
+  }
+
+  .tier-head h2 {
+    margin: 0;
+    font-family: Cambria, Georgia, serif;
+    font-size: clamp(1.4rem, 3vw, 1.9rem);
+    line-height: 1.1;
+  }
+
+  .tier-note {
+    margin: -4px 0 18px;
+    max-width: 70ch;
+    color: var(--muted);
+    font-size: 0.95rem;
+  }
+
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 20px;
+    box-shadow: var(--shadow);
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+
+  .card:hover { border-color: var(--pine); transform: translateY(-1px); }
+
+  .card.is-done { opacity: 0.68; }
+  .card.is-done .card-title { text-decoration: line-through; }
+
+  .card.is-hidden { display: none; }
+
+  .card-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .card-title {
+    margin: 0;
+    font-size: 1.05rem;
+    line-height: 1.3;
+  }
+
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+
+  .badge.status-next { background: var(--pine-soft); color: var(--pine); }
+  .badge.status-high { background: var(--rust-soft); color: var(--rust); }
+  .badge.status-medium { background: var(--mustard-soft); color: var(--mustard); }
+  .badge.effort { background: #e7ece8; color: var(--muted); }
+
+  .card p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.93rem;
+  }
+
+  .card ul {
+    margin: 0;
+    padding-left: 18px;
+    color: var(--ink);
+    font-size: 0.93rem;
+  }
+
+  .card li { margin-bottom: 4px; }
+
+  .card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px dashed var(--line);
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+
+  .check {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .check input {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--pine);
+    cursor: pointer;
+  }
+
+  .avoid {
+    margin: 48px 0 0;
+    padding: 26px 28px;
+    background: var(--ink);
+    color: #e9f0eb;
+    border-radius: var(--radius);
+  }
+
+  .avoid h2 {
+    margin: 0 0 6px;
+    font-family: Cambria, Georgia, serif;
+    font-size: 1.6rem;
+  }
+
+  .avoid p { margin: 0 0 16px; color: #b9c8be; max-width: 68ch; }
+
+  .avoid ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 24px;
+    margin: 0;
+    padding-left: 20px;
+  }
+
+  .next {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(220px, 0.8fr);
+    gap: 24px;
+    align-items: center;
+    margin: 24px 0 0;
+    padding: 26px 28px;
+    background: var(--pine);
+    color: #f3faf5;
+    border-radius: var(--radius);
+  }
+
+  .next h2 {
+    margin: 0 0 8px;
+    font-family: Cambria, Georgia, serif;
+    font-size: 1.5rem;
+  }
+
+  .next p { margin: 0; color: #cfe2d6; }
+
+  .next ol {
+    margin: 0;
+    padding-left: 20px;
+    font-weight: 600;
+  }
+
+  .next li { margin-bottom: 6px; }
+
+  footer {
+    margin-top: 42px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+    font-size: 0.82rem;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  @media (max-width: 820px) {
+    header.hero { grid-template-columns: 1fr; gap: 24px; padding-top: 44px; }
+    .hero-meta { border-left: 0; border-top: 2px solid var(--line); padding: 16px 0 0; }
+    .principles { grid-template-columns: 1fr; }
+    .cards { grid-template-columns: 1fr; }
+    .avoid ul { grid-template-columns: 1fr; }
+    .next { grid-template-columns: 1fr; }
+    .progress { margin-left: 0; width: 100%; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .card, .progress-bar span { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div>
+      <p class="kicker">Codename Ashveil / Dokumen internal</p>
+      <h1>Peta fitur berikutnya</h1>
+      <p class="lede">Urutan prioritas kalau saya menjadi maintainer: jaga bot tetap murah, aman, dan bisa diandalkan dulu, baru menambah fitur yang benar-benar dipakai. Semua usulan mengikuti arsitektur yang sudah ada dan tidak menambah dependency tanpa izin.</p>
+    </div>
+    <aside class="hero-meta">
+      <p><strong>Status:</strong> usulan, belum dikerjakan</p>
+      <p><strong>Target:</strong> VPS Ubuntu, RAM 2 GB</p>
+      <p><strong>Prinsip:</strong> satu fitur per giliran, dites sebelum lanjut</p>
+    </aside>
+  </header>
+
+  <section class="principles" aria-label="Prinsip maintainer">
+    <article class="principle">
+      <h2>Murah dan aman</h2>
+      <p>Bot terbuka untuk semua chat dan memakai API AI. Batasi biaya sebelum menambah fitur baru.</p>
+    </article>
+    <article class="principle">
+      <h2>Kecil tapi andal</h2>
+      <p>VPS 2 GB. Hindari fitur berat, dependency baru, dan proses yang bisa bocor memori.</p>
+    </article>
+    <article class="principle">
+      <h2>Dipakai, bukan dipajang</h2>
+      <p>Game dan perintah baru hanya masuk kalau ada pengguna yang benar-benar memakainya.</p>
+    </article>
+  </section>
+
+  <div class="toolbar" role="group" aria-label="Filter ukuran pekerjaan">
+    <span class="toolbar-label">Ukuran:</span>
+    <button class="chip" type="button" data-filter="all" aria-pressed="true">Semua</button>
+    <button class="chip" type="button" data-filter="kecil" aria-pressed="false">Kecil</button>
+    <button class="chip" type="button" data-filter="sedang" aria-pressed="false">Sedang</button>
+    <button class="chip" type="button" data-filter="besar" aria-pressed="false">Besar</button>
+    <div class="progress">
+      <span id="progress-text">0 dari 18 selesai</span>
+      <div class="progress-bar"><span id="progress-fill"></span></div>
+    </div>
+  </div>
+
+  <main>
+    <section class="tier">
+      <div class="tier-head">
+        <span class="tier-num">1</span>
+        <h2>Selesaikan yang sudah direncanakan</h2>
+      </div>
+      <p class="tier-note">Fitur yang sudah disetujui dan paling dekat selesai. Selesaikan ini dulu sebelum membuka topik baru.</p>
+      <div class="cards">
+        <article class="card" data-effort="besar">
+          <div class="card-top">
+            <h3 class="card-title">Belajar dari chat</h3>
+            <div class="badges">
+              <span class="badge status-next">Disetujui</span>
+              <span class="badge effort">Besar</span>
+            </div>
+          </div>
+          <p>Bot mengingat fakta dari chat lewat perintah eksplisit, lalu memakainya sebagai konteks jawaban AI.</p>
+          <ul>
+            <li>Perintah <code>.belajar &lt;fakta&gt;</code> atau reply pesan.</li>
+            <li>Memori per chat di <code>ashveil.db</code>, bukan di log.</li>
+            <li>Retrieval kata kunci sederhana, maksimal 5 catatan relevan.</li>
+            <li>Tidak menyimpan apa pun saat game aktif.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Modul: <code>internal/commands</code> + <code>internal/db</code></span>
+            <label class="check"><input type="checkbox" data-id="belajar-chat"> Selesai</label>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="tier">
+      <div class="tier-head">
+        <span class="tier-num">2</span>
+        <h2>Pengaman biaya dan anti-abuse</h2>
+      </div>
+      <p class="tier-note">Prioritas tertinggi sesudah fitur tertunda. Risiko nomor diblokir dan kuota AI habis sudah tercatat di PRD.</p>
+      <div class="cards">
+        <article class="card" data-effort="sedang">
+          <div class="card-top">
+            <h3 class="card-title">Rate limit AI per pengirim dan per chat</h3>
+            <div class="badges">
+              <span class="badge status-high">Prioritas tinggi</span>
+              <span class="badge effort">Sedang</span>
+            </div>
+          </div>
+          <p>Membatasi jumlah permintaan AI dalam jendela waktu tertentu, dengan kuota harian opsional untuk non-owner.</p>
+          <ul>
+            <li>Owner tetap bebas, pengguna lain dibatasi.</li>
+            <li>Balasan singkat saat kena limit, bukan diam.</li>
+            <li>Tanpa dependency baru, cukup state di memori atau DB.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/bot</code></span>
+            <label class="check"><input type="checkbox" data-id="rate-limit-ai"> Selesai</label>
+          </div>
+        </article>
+        <article class="card" data-effort="kecil">
+          <div class="card-top">
+            <h3 class="card-title">Cooldown perintah berat</h3>
+            <div class="badges">
+              <span class="badge status-high">Prioritas tinggi</span>
+              <span class="badge effort">Kecil</span>
+            </div>
+          </div>
+          <p>Mencegah satu pengguna membanjiri VPS lewat proses yang memakan CPU, jaringan, atau kuota.</p>
+          <ul>
+            <li>Berlaku untuk <code>.download</code>, stiker video, <code>.tts</code>, dan <code>.cari</code>.</li>
+            <li>Jeda bisa diatur per perintah.</li>
+            <li>Pesan jelas berapa lama harus menunggu.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/bot</code> + <code>internal/media</code></span>
+            <label class="check"><input type="checkbox" data-id="cooldown-berat"> Selesai</label>
+          </div>
+        </article>
+        <article class="card" data-effort="kecil">
+          <div class="card-top">
+            <h3 class="card-title">Batas panjang input dan jumlah gambar</h3>
+            <div class="badges">
+              <span class="badge status-high">Prioritas tinggi</span>
+              <span class="badge effort">Kecil</span>
+            </div>
+          </div>
+          <p>Menjaga prompt dan media tetap dalam ukuran wajar sebelum dikirim ke model AI atau diproses ffmpeg.</p>
+          <ul>
+            <li>Batas karakter teks dan caption.</li>
+            <li>Batas ukuran dan jumlah gambar per permintaan.</li>
+            <li>Ditolak dengan pesan yang bisa dipahami pengguna.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/bot</code> + <code>internal/ai</code></span>
+            <label class="check"><input type="checkbox" data-id="batas-input"> Selesai</label>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="tier">
+      <div class="tier-head">
+        <span class="tier-num">3</span>
+        <h2>Keandalan operasional</h2>
+      </div>
+      <p class="tier-note">Bot jalan 24 jam di VPS kecil. Backup dan visibilitas status lebih penting daripada fitur hiburan baru.</p>
+      <div class="cards">
+        <article class="card" data-effort="sedang">
+          <div class="card-top">
+            <h3 class="card-title">Backup otomatis berkala</h3>
+            <div class="badges">
+              <span class="badge status-high">Prioritas tinggi</span>
+              <span class="badge effort">Sedang</span>
+            </div>
+          </div>
+          <p>Menyalin database bot secara berkala ke chat pribadi owner atau file lokal dengan rotasi.</p>
+          <ul>
+            <li>Harian atau saat owner meminta.</li>
+            <li>Tidak pernah menyertakan <code>whatsmeow.db</code>, <code>.env</code>, atau <code>auth/</code>.</li>
+            <li>Simpan beberapa salinan terakhir saja.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/bot</code> + <code>internal/db</code></span>
+            <label class="check"><input type="checkbox" data-id="backup-otomatis"> Selesai</label>
+          </div>
+        </article>
+        <article class="card" data-effort="kecil">
+          <div class="card-top">
+            <h3 class="card-title">Perluas <code>.status</code></h3>
+            <div class="badges">
+              <span class="badge status-medium">Menengah</span>
+              <span class="badge effort">Kecil</span>
+            </div>
+          </div>
+          <p>Satu perintah untuk melihat kesehatan bot tanpa masuk ke VPS.</p>
+          <ul>
+            <li>Uptime, versi, status koneksi WhatsApp.</li>
+            <li>Ukuran database dan status SearxNG.</li>
+            <li>Hanya untuk owner di chat pribadi.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/bot/owner.go</code></span>
+            <label class="check"><input type="checkbox" data-id="perluas-status"> Selesai</label>
+          </div>
+        </article>
+        <article class="card" data-effort="kecil">
+          <div class="card-top">
+            <h3 class="card-title">Graceful shutdown dan pembersihan state</h3>
+            <div class="badges">
+              <span class="badge status-medium">Menengah</span>
+              <span class="badge effort">Kecil</span>
+            </div>
+          </div>
+          <p>Menutup koneksi dan database dengan rapi saat restart, serta membersihkan state game kedaluwarsa.</p>
+          <ul>
+            <li>Tangkap sinyal berhenti dari systemd.</li>
+            <li>Batasi ukuran map game agar tidak tumbuh terus.</li>
+            <li>Tidak mengubah perilaku perintah.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/bot/bot.go</code> + <code>internal/commands</code></span>
+            <label class="check"><input type="checkbox" data-id="graceful-shutdown"> Selesai</label>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="tier">
+      <div class="tier-head">
+        <span class="tier-num">4</span>
+        <h2>Fitur grup yang sering dipakai</h2>
+      </div>
+      <p class="tier-note">Tambahan kecil yang terasa langsung oleh anggota grup, tanpa menambah beban berarti ke VPS.</p>
+      <div class="cards">
+        <article class="card" data-effort="sedang">
+          <div class="card-top">
+            <h3 class="card-title">Sambutan dan perpisahan member</h3>
+            <div class="badges">
+              <span class="badge status-medium">Menengah</span>
+              <span class="badge effort">Sedang</span>
+            </div>
+          </div>
+          <p>Pesan otomatis saat member baru masuk atau keluar dari grup, dengan teks yang bisa diatur admin.</p>
+          <ul>
+            <li>Opt-in per grup lewat <code>.groupsettings</code>.</li>
+            <li>Template sederhana dengan nama member.</li>
+            <li>Bisa dimatikan kapan saja.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/bot/group.go</code></span>
+            <label class="check"><input type="checkbox" data-id="welcome-goodbye"> Selesai</label>
+          </div>
+        </article>
+        <article class="card" data-effort="sedang">
+          <div class="card-top">
+            <h3 class="card-title">Polling atau voting grup</h3>
+            <div class="badges">
+              <span class="badge status-medium">Menengah</span>
+              <span class="badge effort">Sedang</span>
+            </div>
+          </div>
+          <p>Membuat jajak pendapat sederhana di grup dengan pilihan bernomor dan batas waktu.</p>
+          <ul>
+            <li>Perintah <code>.poll</code> dengan pilihan dipisah koma.</li>
+            <li>Satu suara per member, hasil dihitung manual.</li>
+            <li>Tidak memakai fitur poll native WhatsApp dulu.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/commands</code> + <code>internal/bot</code></span>
+            <label class="check"><input type="checkbox" data-id="polling-grup"> Selesai</label>
+          </div>
+        </article>
+        <article class="card" data-effort="sedang">
+          <div class="card-top">
+            <h3 class="card-title">Pengingat berulang</h3>
+            <div class="badges">
+              <span class="badge status-medium">Menengah</span>
+              <span class="badge effort">Sedang</span>
+            </div>
+          </div>
+          <p>Pengingat harian atau mingguan, bukan hanya sekali jalan seperti <code>.ingatkan</code> sekarang.</p>
+          <ul>
+            <li>Interval harian atau mingguan dalam WIB.</li>
+            <li>Tetap bertahan setelah restart.</li>
+            <li>Bisa dihentikan dengan perintah yang sama.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/commands</code> + <code>internal/db</code></span>
+            <label class="check"><input type="checkbox" data-id="pengingat-berulang"> Selesai</label>
+          </div>
+        </article>
+        <article class="card" data-effort="sedang">
+          <div class="card-top">
+            <h3 class="card-title">Auto moderation ringan</h3>
+            <div class="badges">
+              <span class="badge status-medium">Menengah</span>
+              <span class="badge effort">Sedang</span>
+            </div>
+          </div>
+          <p>Menghapus link atau kata terlarang di grup berdasarkan daftar yang diatur owner.</p>
+          <ul>
+            <li>Aktif hanya di grup yang mengaktifkannya.</li>
+            <li>Daftar kata dan link disimpan di DB.</li>
+            <li>Tidak menghapus pesan tanpa aturan yang jelas.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/bot/group.go</code> + <code>internal/db</code></span>
+            <label class="check"><input type="checkbox" data-id="auto-moderation"> Selesai</label>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="tier">
+      <div class="tier-head">
+        <span class="tier-num">5</span>
+        <h2>Ekonomi dan game yang lebih hidup</h2>
+      </div>
+      <p class="tier-note">Game baru hanya masuk kalau ada yang benar-benar memainkannya. Fokus dulu pada retensi pemain yang sudah ada.</p>
+      <div class="cards">
+        <article class="card" data-effort="kecil">
+          <div class="card-top">
+            <h3 class="card-title">Daily streak</h3>
+            <div class="badges">
+              <span class="badge status-medium">Menengah</span>
+              <span class="badge effort">Kecil</span>
+            </div>
+          </div>
+          <p>Hadiah login beruntun yang meningkat sampai batas tertentu, lalu reset kalau bolos.</p>
+          <ul>
+            <li>Melanjutkan <code>.daily</code> yang sudah ada.</li>
+            <li>Butuh kolom streak di wallet.</li>
+            <li>Batas hadiah jelas agar ekonomi tidak inflasi.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/bot/economy.go</code> + <code>internal/db</code></span>
+            <label class="check"><input type="checkbox" data-id="daily-streak"> Selesai</label>
+          </div>
+        </article>
+        <article class="card" data-effort="besar">
+          <div class="card-top">
+            <h3 class="card-title">Toko item sederhana</h3>
+            <div class="badges">
+              <span class="badge status-medium">Menengah</span>
+              <span class="badge effort">Besar</span>
+            </div>
+          </div>
+          <p>Membelanjakan koin untuk gelar atau penanda profil, bukan barang yang memengaruhi taruhan.</p>
+          <ul>
+            <li>Katalog item statis di kode atau DB.</li>
+            <li>Gelar tampil di <code>.profile</code> dan <code>.peringkat</code>.</li>
+            <li>Tidak mengubah peluang game atau judi.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/commands</code> + <code>internal/bot</code> + <code>internal/db</code></span>
+            <label class="check"><input type="checkbox" data-id="toko-item"> Selesai</label>
+          </div>
+        </article>
+        <article class="card" data-effort="sedang">
+          <div class="card-top">
+            <h3 class="card-title">Leaderboard musiman</h3>
+            <div class="badges">
+              <span class="badge status-medium">Menengah</span>
+              <span class="badge effort">Sedang</span>
+            </div>
+          </div>
+          <p>Papan peringkat yang direset tiap periode agar pemain baru punya kesempatan menonjol.</p>
+          <ul>
+            <li>Periode mingguan atau bulanan.</li>
+            <li>Menyimpan skor periode berjalan.</li>
+            <li>Owner bisa reset manual.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/bot/economy.go</code> + <code>internal/db</code></span>
+            <label class="check"><input type="checkbox" data-id="leaderboard-musiman"> Selesai</label>
+          </div>
+        </article>
+        <article class="card" data-effort="besar">
+          <div class="card-top">
+            <h3 class="card-title">Game baru secara kondisional</h3>
+            <div class="badges">
+              <span class="badge status-medium">Opsional</span>
+              <span class="badge effort">Besar</span>
+            </div>
+          </div>
+          <p>Menambah game hanya setelah ada permintaan nyata dan bank soal yang sudah ada benar-benar habis dimainkan.</p>
+          <ul>
+            <li>Utamakan variasi game yang sudah ada.</li>
+            <li>Tidak menambah dependency baru.</li>
+            <li>Tes logika murni wajib ada.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/commands</code> + <code>internal/bot</code></span>
+            <label class="check"><input type="checkbox" data-id="game-baru"> Selesai</label>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="tier">
+      <div class="tier-head">
+        <span class="tier-num">6</span>
+        <h2>AI yang lebih berguna tanpa biaya besar</h2>
+      </div>
+      <p class="tier-note">Peningkatan kualitas pengalaman AI yang tetap terkendali dari sisi biaya dan privasi.</p>
+      <div class="cards">
+        <article class="card" data-effort="sedang">
+          <div class="card-top">
+            <h3 class="card-title">Transkripsi voice note</h3>
+            <div class="badges">
+              <span class="badge status-medium">Menengah</span>
+              <span class="badge effort">Sedang</span>
+            </div>
+          </div>
+          <p>Mengubah pesan suara menjadi teks agar bisa ditanya ke AI atau diringkas.</p>
+          <ul>
+            <li>Hanya kalau API provider yang dipakai mendukung.</li>
+            <li>Batas durasi dan ukuran audio.</li>
+            <li>Tidak menambah API berbayar baru tanpa persetujuan.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/ai</code> + <code>internal/media</code></span>
+            <label class="check"><input type="checkbox" data-id="transkripsi-voice"> Selesai</label>
+          </div>
+        </article>
+        <article class="card" data-effort="kecil">
+          <div class="card-top">
+            <h3 class="card-title">Ringkasan percakapan grup</h3>
+            <div class="badges">
+              <span class="badge status-medium">Menengah</span>
+              <span class="badge effort">Kecil</span>
+            </div>
+          </div>
+          <p>Memperluas <code>.ringkas</code> agar bisa merangkum beberapa pesan grup terakhir dengan batas jelas.</p>
+          <ul>
+            <li>Hanya pesan yang di-reply atau beberapa pesan terakhir.</li>
+            <li>Batas jumlah pesan dan karakter.</li>
+            <li>Tidak menyimpan riwayat tambahan di luar yang sudah ada.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/bot/ai_chat.go</code></span>
+            <label class="check"><input type="checkbox" data-id="ringkasan-grup"> Selesai</label>
+          </div>
+        </article>
+        <article class="card" data-effort="sedang">
+          <div class="card-top">
+            <h3 class="card-title">Memori preferensi yang transparan</h3>
+            <div class="badges">
+              <span class="badge status-medium">Menengah</span>
+              <span class="badge effort">Sedang</span>
+            </div>
+          </div>
+          <p>Memperluas <code>.profilai</code> agar pengguna bisa melihat dan menghapus semua yang diingat bot tentang dirinya.</p>
+          <ul>
+            <li>Sudah ada dasar di profil AI per pengguna.</li>
+            <li>Tambah perintah lihat dan hapus total.</li>
+            <li>Profil tetap hanya terlihat pemiliknya.</li>
+          </ul>
+          <div class="card-foot">
+            <span>Area: <code>internal/bot/profile.go</code> + <code>internal/db</code></span>
+            <label class="check"><input type="checkbox" data-id="memori-transparan"> Selesai</label>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="avoid" aria-label="Yang dihindari dulu">
+      <h2>Yang sengaja ditunda dulu</h2>
+      <p>Bukan karena tidak bisa dibuat, tapi karena menambah risiko atau beban tanpa manfaat yang sebanding.</p>
+      <ul>
+        <li>Menambah dependency baru tanpa alasan kuat.</li>
+        <li>Auto-simi atau balasan massal, rawan spam dan diblokir WhatsApp.</li>
+        <li>Menambah banyak game atau judi sebelum rate limit dan backup ada.</li>
+        <li>Fitur yang butuh API berbayar baru.</li>
+      </ul>
+    </section>
+
+    <section class="next" aria-label="Rekomendasi langkah berikutnya">
+      <div>
+        <h2>Langkah berikutnya</h2>
+        <p>Dua hal ini menyelesaikan permintaan yang tertunda sekaligus menutup risiko terbesar yang sudah tercatat di PRD.</p>
+      </div>
+      <ol>
+        <li>Belajar dari chat</li>
+        <li>Rate limit AI</li>
+      </ol>
+    </section>
+  </main>
+
+  <footer>
+    <span>Ashveil / Peta fitur internal</span>
+    <span>Centang disimpan di browser ini saja</span>
+  </footer>
+</div>
+
+<script>
+  (function () {
+    var STORAGE_KEY = "ashveil-roadmap-checks";
+    var cards = Array.prototype.slice.call(document.querySelectorAll(".card"));
+    var checks = Array.prototype.slice.call(document.querySelectorAll(".check input"));
+    var chips = Array.prototype.slice.call(document.querySelectorAll(".chip"));
+    var progressText = document.getElementById("progress-text");
+    var progressFill = document.getElementById("progress-fill");
+    var saved = {};
+
+    try {
+      saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") || {};
+    } catch (err) {
+      saved = {};
+    }
+
+    function save() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+      } catch (err) {
+        // Penyimpanan lokal bisa diblokir browser; centang tetap jalan di sesi ini.
+      }
+    }
+
+    function updateProgress() {
+      var done = checks.filter(function (input) { return input.checked; }).length;
+      progressText.textContent = done + " dari " + checks.length + " selesai";
+      progressFill.style.width = checks.length ? (done / checks.length * 100) + "%" : "0";
+    }
+
+    checks.forEach(function (input) {
+      var id = input.getAttribute("data-id");
+      input.checked = Boolean(saved[id]);
+      input.closest(".card").classList.toggle("is-done", input.checked);
+      input.addEventListener("change", function () {
+        saved[id] = input.checked;
+        input.closest(".card").classList.toggle("is-done", input.checked);
+        save();
+        updateProgress();
+      });
+    });
+
+    chips.forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        var filter = chip.getAttribute("data-filter");
+        chips.forEach(function (c) {
+          c.setAttribute("aria-pressed", String(c === chip));
+        });
+        cards.forEach(function (card) {
+          var effort = card.getAttribute("data-effort");
+          card.classList.toggle("is-hidden", filter !== "all" && effort !== filter);
+        });
+      });
+    });
+
+    updateProgress();
+  })();
+</script>
+</body>
+</html>

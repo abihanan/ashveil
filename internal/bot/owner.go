@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
@@ -490,12 +491,31 @@ func (b *bot) handleLeave(r *cmdRequest) error {
 	return nil
 }
 
+func statusHasMedia(m *waE2E.Message) bool {
+	if _, ok := videoSource(m); ok {
+		return true
+	}
+	if _, ok := imageSource(m); ok {
+		return true
+	}
+	if src, ok := findMedia(m); ok && src.kind == "audio" {
+		return true
+	}
+	return false
+}
+
 func (b *bot) handleStatus(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if !b.isOwner(evt.Info) {
 		return nil
 	}
 	caption := strings.TrimSpace(args)
+	if caption == "" && !statusHasMedia(evt.Message) {
+		if r.isGroup || evt.Info.IsGroup || chat.Server == types.GroupServer {
+			return b.replyText(ctx, chat, evt, "Pakai: .status <teks>, atau kirim/reply gambar/video/audio dengan caption .status <teks>.")
+		}
+		return b.replyText(ctx, chat, evt, b.statusText())
+	}
 	if vs, ok := videoSource(evt.Message); ok {
 		dctx, cancel := context.WithTimeout(ctx, 180*time.Second)
 		defer cancel()

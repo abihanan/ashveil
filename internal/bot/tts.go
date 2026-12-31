@@ -29,6 +29,9 @@ func (b *bot) handleTTS(r *cmdRequest) error {
 	if err != nil {
 		return b.replyText(ctx, chat, evt, err.Error())
 	}
+	if wait, ok := b.allowHeavy(walletID(r.info), "tts"); !ok {
+		return b.replyText(ctx, chat, evt, cooldownText("tts", wait))
+	}
 	sctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	audio, err := b.ai.Synthesize(sctx, text)

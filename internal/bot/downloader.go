@@ -14,27 +14,9 @@ import (
 	"ashveil/internal/tools"
 )
 
-const downloadCooldown = 20 * time.Second
-
-// allowDownload menerapkan jeda per pengguna supaya bot tidak dibanjiri unduhan.
+// allowDownload dipertahankan sebagai pembungkus cooldown perintah download.
 func (b *bot) allowDownload(userID string) (time.Duration, bool) {
-	b.downloadMu.Lock()
-	defer b.downloadMu.Unlock()
-	now := time.Now()
-	if last, ok := b.downloadLast[userID]; ok {
-		if wait := downloadCooldown - now.Sub(last); wait > 0 {
-			return wait, false
-		}
-	}
-	b.downloadLast[userID] = now
-	if len(b.downloadLast) > 500 {
-		for k, t := range b.downloadLast {
-			if now.Sub(t) > downloadCooldown*4 {
-				delete(b.downloadLast, k)
-			}
-		}
-	}
-	return 0, true
+	return b.allowHeavy(userID, "download")
 }
 
 func downloadKind(path string) string {
@@ -64,9 +46,8 @@ func (b *bot) handleDownload(r *cmdRequest) error {
 			return b.replyText(ctx, chat, evt, "Link tidak valid. Hanya link http(s) yang didukung.")
 		}
 	}
-	if wait, ok := b.allowDownload(walletID(info)); !ok {
-		secs := int(wait.Seconds()) + 1
-		return b.replyText(ctx, chat, evt, fmt.Sprintf("Tunggu %d detik sebelum download lagi.", secs))
+	if wait, ok := b.allowHeavy(walletID(info), "download"); !ok {
+		return b.replyText(ctx, chat, evt, cooldownText("download", wait))
 	}
 	ytdlp, err := tools.FindYtDLP()
 	if err != nil {

@@ -77,9 +77,10 @@ type bot struct {
 	ttsTempo float64 // 0 = normal (1)
 
 	startedAt time.Time
+	dbPath    string
 
-	downloadMu   sync.Mutex
-	downloadLast map[string]time.Time
+	cooldownMu   sync.Mutex
+	cooldownLast map[string]time.Time
 
 	robMu         sync.Mutex
 	robLast       map[string]time.Time
@@ -171,20 +172,20 @@ func Run() error {
 		}
 	}
 	b := &bot{
-		cfg:          cfg,
-		ai:           aiClient,
-		searcher:     searcher,
-		wa:           newWAClient(client),
-		media:        media.NewFFmpeg(),
-		presence:     map[string]bool{},
-		games:        commands.NewGameManager(),
-		ww:           commands.NewWerewolfManager(),
-		lottery:      commands.NewLotteryManager(),
-		loanVerify:   commands.NewLoanVerifyManager(),
-		ttsTempo:     cfg.TTSTempo,
-		startedAt:    time.Now(),
-		downloadLast: map[string]time.Time{},
-		stopCh:       make(chan struct{}),
+		cfg:        cfg,
+		ai:         aiClient,
+		searcher:   searcher,
+		wa:         newWAClient(client),
+		media:      media.NewFFmpeg(),
+		presence:   map[string]bool{},
+		games:      commands.NewGameManager(),
+		ww:         commands.NewWerewolfManager(),
+		lottery:    commands.NewLotteryManager(),
+		loanVerify: commands.NewLoanVerifyManager(),
+		ttsTempo:   cfg.TTSTempo,
+		startedAt:  time.Now(),
+		dbPath:     "ashveil.db",
+		stopCh:     make(chan struct{}),
 	}
 	attachStore(b, store)
 	b.aiSettings = newAISettings(cfg, b.settings, b.profiles)
@@ -505,6 +506,9 @@ func (b *bot) processMessage(evt *events.Message) error {
 	if clean == "" {
 		return nil
 	}
+	if msg := inputLimitError(evt.Message); msg != "" {
+		return b.replyText(ctx, chat, evt, msg)
+	}
 	actx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	answer, err := b.ai.AskWithProfileAs(actx, historyKey(info), clean, quotedText(ci), b.aiSettings.profileFor(walletID(info)), calledName)
@@ -515,6 +519,9 @@ func (b *bot) processMessage(evt *events.Message) error {
 }
 
 func (b *bot) handleCommand(ctx context.Context, evt *events.Message, chat types.JID, isGroup bool, cmd, args string, info types.MessageInfo) error {
+	if msg := inputLimitError(evt.Message); msg != "" {
+		return b.replyText(ctx, chat, evt, msg)
+	}
 	entry, ok := commandLookup[cmd]
 	if !ok {
 		// perintah tak dikenal: di pribadi beri petunjuk, di grup diam saja
@@ -548,15 +555,25 @@ func (b *bot) handleHelp(r *cmdRequest) error {
 
 func (b *bot) handleTanya(r *cmdRequest) error {
 	ctx, evt, chat, question, info := r.ctx, r.evt, r.chat, r.args, r.info
-	src, ok := imageSource(evt.Message)
-	if question == "" || !ok {
+	srcs := imageSources(evt.Message)
+	if question == "" || len(srcs) == 0 {
 		return b.replyText(ctx, chat, evt, "Pakai: kirim gambar dengan caption .tanya <pertanyaan>, atau reply gambar dengan .tanya <pertanyaan>.")
+	}
+	if len(srcs) > maxImagesPerRequest {
+		return b.replyText(ctx, chat, evt, imageCountText())
+	}
+	src := srcs[0]
+	if src.size > maxImageBytes {
+		return b.replyText(ctx, chat, evt, imageTooBigText())
 	}
 	dctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	buf, err := b.wa.Download(dctx, src.media)
 	if err != nil {
 		return err
+	}
+	if len(buf) > maxImageBytes {
+		return b.replyText(ctx, chat, evt, imageTooBigText())
 	}
 	answer, err := b.ai.AskImageWithProfile(dctx, question, buf, src.mime, b.aiSettings.profileFor(walletID(info)))
 	if err != nil {
@@ -568,11 +585,17 @@ func (b *bot) handleTanya(r *cmdRequest) error {
 func (b *bot) handleSticker(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if src, ok := imageSource(evt.Message); ok {
+		if src.size > maxImageBytes {
+			return b.replyText(ctx, chat, evt, imageTooBigText())
+		}
 		sctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 		defer cancel()
 		buf, err := b.wa.Download(sctx, src.media)
 		if err != nil {
 			return err
+		}
+		if len(buf) > maxImageBytes {
+			return b.replyText(ctx, chat, evt, imageTooBigText())
 		}
 		sticker, err := commands.MakeSticker(buf)
 		if err != nil {
@@ -590,6 +613,9 @@ func (b *bot) handleSticker(r *cmdRequest) error {
 	}
 	if vs.size > media.MaxVideoStickerInput {
 		return b.replyText(ctx, chat, evt, "Video terlalu besar (maksimal 16 MB).")
+	}
+	if wait, ok := b.allowHeavy(walletID(r.info), "sticker_video"); !ok {
+		return b.replyText(ctx, chat, evt, cooldownText("sticker_video", wait))
 	}
 	if err := b.media.Check(); err != nil {
 		return errors.New("ffmpeg tidak ditemukan")
@@ -732,6 +758,7 @@ func toMembers(ps []types.GroupParticipant) []guard.Member {
 type imageSrc struct {
 	media whatsmeow.DownloadableMessage
 	mime  string
+	size  uint64
 }
 
 type videoSrc struct {
@@ -815,22 +842,40 @@ func unwrap(m *waE2E.Message) *waE2E.Message {
 	return m
 }
 
-func findImage(m *waE2E.Message) (imageSrc, bool) {
+func findImages(m *waE2E.Message) []imageSrc {
 	m = unwrap(m)
 	if m == nil {
-		return imageSrc{}, false
+		return nil
 	}
 	if img := m.GetImageMessage(); img != nil {
 		mime := img.GetMimetype()
 		if mime == "" {
 			mime = "image/jpeg"
 		}
-		return imageSrc{media: img, mime: mime}, true
+		return []imageSrc{{media: img, mime: mime, size: img.GetFileLength()}}
 	}
 	if st := m.GetStickerMessage(); st != nil {
-		return imageSrc{media: st, mime: "image/webp"}, true
+		return []imageSrc{{media: st, mime: "image/webp", size: st.GetFileLength()}}
 	}
-	return imageSrc{}, false
+	return nil
+}
+
+func findImage(m *waE2E.Message) (imageSrc, bool) {
+	imgs := findImages(m)
+	if len(imgs) == 0 {
+		return imageSrc{}, false
+	}
+	return imgs[0], true
+}
+
+// imageSources mengumpulkan gambar dari pesan ini dan pesan yang di-reply
+// supaya handler bisa menolak kalau jumlahnya melebihi batas.
+func imageSources(m *waE2E.Message) []imageSrc {
+	out := findImages(m)
+	if ci := contextInfo(m); ci != nil {
+		out = append(out, findImages(ci.GetQuotedMessage())...)
+	}
+	return out
 }
 
 // imageSource: gambar dari pesan ini sendiri (caption) atau dari pesan

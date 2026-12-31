@@ -431,7 +431,7 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleLeave,
 	},
 	{
-		Info:    commands.CommandInfo{Name: "status", Category: "Owner", Usage: ".status <teks>", Help: "kirim status WhatsApp (khusus owner; bisa dengan gambar/video/audio)."},
+		Info:    commands.CommandInfo{Name: "status", Category: "Owner", Usage: ".status | .status <teks>", Help: "tanpa teks di chat pribadi tampilkan kesehatan bot (uptime, versi, koneksi WhatsApp, ukuran database, SearxNG); dengan teks/media kirim status WhatsApp (khusus owner)."},
 		Handler: (*bot).handleStatus,
 	},
 	{

@@ -8,13 +8,16 @@ import (
 )
 
 func (b *bot) handleCari(r *cmdRequest) error {
-	ctx, evt, chat := r.ctx, r.evt, r.chat
+	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
 	query := strings.TrimSpace(r.args)
 	if query == "" {
 		return b.replyText(ctx, chat, evt, "Pakai: .cari <kata kunci>")
 	}
 	if b.searcher == nil {
 		return b.replyText(ctx, chat, evt, "Fitur pencarian web belum dikonfigurasi. Isi SEARXNG_URL di .env.")
+	}
+	if wait, ok := b.allowHeavy(walletID(info), "cari"); !ok {
+		return b.replyText(ctx, chat, evt, cooldownText("cari", wait))
 	}
 	sctx, cancel := context.WithTimeout(ctx, search.DefaultTimeout)
 	defer cancel()
