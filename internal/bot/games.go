@@ -91,7 +91,7 @@ type gameStartSpec struct {
 
 var gameStartSpecs = map[string]gameStartSpec{
 	"tebak":          {activeMsg: "Masih ada game tebak kata berjalan. Kirim jawabanmu atau selesaikan dulu."},
-	"kuismath":       {activeMsg: "Masih ada soal berjalan. Kirim jawabanmu (angka) atau selesaikan dulu.", parse: parseIntegerArg},
+	"kuismath":       {activeMsg: "Masih ada soal berjalan. Kirim jawabanmu (angka bulat/desimal) atau selesaikan dulu.", parse: parseMathArg},
 	"tebakangka":     {activeMsg: "Masih ada game tebak angka berjalan. Kirim tebakanmu.", parse: parseIntegerArg},
 	"katla":          {activeMsg: "Masih ada game katla berjalan. Kirim tebakan 5 huruf."},
 	"hangman":        {activeMsg: "Masih ada game hangman berjalan. Kirim satu huruf atau tebak kata."},
@@ -121,6 +121,14 @@ func parseIntegerArg(args string) (string, bool) {
 	return args, true
 }
 
+func parseMathArg(args string) (string, bool) {
+	trimmed := strings.TrimSpace(args)
+	if _, ok := commands.ParseMathAnswer(trimmed); !ok {
+		return "", false
+	}
+	return trimmed, true
+}
+
 // handleGame menjalankan satu permintaan perintah untuk game teks/bergambar:
 // kalau ada game berjalan, argumen dianggap jawaban; kalau tidak, game dimulai.
 func (b *bot) handleGame(r *cmdRequest, gameKey string) error {
@@ -143,7 +151,7 @@ func (b *bot) handleGame(r *cmdRequest, gameKey string) error {
 			if !valid {
 				switch gameKey {
 				case "kuismath":
-					return b.replyText(ctx, chat, evt, "Jawaban harus berupa angka.")
+					return b.replyText(ctx, chat, evt, "Jawaban harus berupa angka (bulat atau desimal).")
 				case "tebakangka":
 					return b.replyText(ctx, chat, evt, "Tebakan harus berupa angka.")
 				case "tictactoe":

@@ -117,14 +117,6 @@ type tebakAngkaState struct {
 
 func (s *tebakAngkaState) updatedAt() time.Time { return s.upd }
 
-type kuismathState struct {
-	a, b, answer int
-	op           string
-	upd          time.Time
-}
-
-func (s *kuismathState) updatedAt() time.Time { return s.upd }
-
 type tebakState struct {
 	answer, clue string
 	upd          time.Time
@@ -380,62 +372,6 @@ func (g *GameManager) GuessTebakAngka(key string, guess int) (string, bool, bool
 	default:
 		return fmt.Sprintf("Terlalu besar! (percobaan %d/%d)", s.tries, maxTries), false, false
 	}
-}
-
-// StartKuismathDiff memulai soal matematika per level: mudah + atau - (1-20),
-// sedang +,-,x (1-20), sulit +,-,x,: (angka lebih besar, pembagian selalu pas).
-func (g *GameManager) StartKuismathDiff(key string, diff Difficulty, stake int64) string {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.cleanupLocked()
-	ops := []string{"+", "-", "x"}
-	lo, hi := 1, 20
-	switch diff {
-	case DifficultyMudah:
-		ops = []string{"+", "-"}
-	case DifficultySulit:
-		ops = []string{"+", "-", "x", ":"}
-		lo, hi = 11, 99
-	}
-	op := ops[g.rng.Intn(len(ops))]
-	a := lo + g.rng.Intn(hi-lo+1)
-	b := lo + g.rng.Intn(hi-lo+1)
-	answer := 0
-	switch op {
-	case "+":
-		answer = a + b
-	case "-":
-		if a < b {
-			a, b = b, a
-		}
-		answer = a - b
-	case "x":
-		answer = a * b
-	case ":":
-		b = g.rng.Intn(11) + 2
-		answer = g.rng.Intn(11) + 2
-		a = b * answer
-	}
-	g.states[key] = &kuismathState{a: a, b: b, op: op, answer: answer, upd: g.now()}
-	g.rewards[key] = gamePayout(diff, stake)
-	if diff == DifficultySedang {
-		return fmt.Sprintf("🧮 Berapa %d %s %d?", a, op, b)
-	}
-	return fmt.Sprintf("🧮 Berapa %d %s %d? (%s)", a, op, b, diff)
-}
-
-func (g *GameManager) AnswerKuismath(key string, answer int) (string, bool, bool) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	s, ok := g.getLocked(key).(*kuismathState)
-	if !ok {
-		return "Belum ada soal. Mulai dengan .kuismath", true, false
-	}
-	delete(g.states, key)
-	if answer == s.answer {
-		return "🎉 Benar!", true, true
-	}
-	return fmt.Sprintf("Salah. Jawabannya %d.", s.answer), true, false
 }
 
 type tebakEntry struct {

@@ -187,7 +187,7 @@ var commandRegistry = []cmdEntry{
 		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "tebak") },
 	},
 	{
-		Info:    commands.CommandInfo{Name: "kuismath", Aliases: []string{"math"}, Category: "Game", Usage: ".kuismath [mudah|sedang|sulit|jawaban]", Help: "game soal matematika per level (sulit ada pembagian).", Main: true},
+		Info:    commands.CommandInfo{Name: "kuismath", Aliases: []string{"math"}, Category: "Game", Usage: ".kuismath [mudah|sedang|sulit|jawaban]", Help: "game soal matematika per level: aritmetika, aljabar, geometri, persen, kecepatan, rata-rata, pecahan; jawaban angka bulat/desimal.", Main: true},
 		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "kuismath") },
 	},
 	{

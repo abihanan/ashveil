@@ -46,11 +46,7 @@ var gameTable = []Game{
 			return GamePrompt{Text: g.StartKuismathDiff(key, diff, stake)}
 		},
 		answer: func(g *GameManager, key, text string) (string, bool, bool) {
-			n, err := strconv.Atoi(text)
-			if err != nil {
-				return "Jawaban harus berupa angka.", false, false
-			}
-			return g.AnswerKuismath(key, n)
+			return g.AnswerKuismathText(key, text)
 		},
 	},
 	gameFuncs{
@@ -234,7 +230,7 @@ func (g *GameManager) Answer(key, text string) (reply string, handled, done, won
 			return "", false, false, false
 		}
 	case *kuismathState:
-		if _, err := strconv.Atoi(text); err != nil {
+		if _, ok := ParseMathAnswer(text); !ok {
 			return "", false, false, false
 		}
 	case *tebakState, *familyState, *lontongState, *emojiState, *benderaState:
