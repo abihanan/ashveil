@@ -127,6 +127,15 @@ var gameTable = []Game{
 		},
 	},
 	gameFuncs{
+		key: "kuiskimia",
+		start: func(g *GameManager, key string, diff Difficulty, stake int64) GamePrompt {
+			return GamePrompt{Text: g.StartKimiaDiff(key, diff, stake)}
+		},
+		answer: func(g *GameManager, key, text string) (string, bool, bool) {
+			return g.AnswerKimiaText(key, text)
+		},
+	},
+	gameFuncs{
 		key: "tebakbendera",
 		start: func(g *GameManager, key string, diff Difficulty, stake int64) GamePrompt {
 			return GamePrompt{Text: g.StartTebakBenderaDiff(key, diff, stake)}
@@ -190,6 +199,8 @@ func (g *GameManager) Surrender(key string) (string, bool) {
 			ans = strconv.FormatFloat(s.answer, 'f', -1, 64)
 		}
 		reveal = "Jawabannya " + ans + "."
+	case *kimiaState:
+		reveal = "Jawabannya " + s.answerText + "."
 	case *tebakState:
 		reveal = fmt.Sprintf("Jawabannya %s.", s.answer)
 	case *katlaState:
@@ -253,6 +264,8 @@ func (g *GameManager) gameForLocked(key string, state gameState) (Game, bool) {
 		fallback = "tebakangka"
 	case *kuismathState:
 		fallback = "kuismath"
+	case *kimiaState:
+		fallback = "kuiskimia"
 	case *tebakState:
 		fallback = "tebak"
 	case *katlaState:
@@ -304,6 +317,16 @@ func (g *GameManager) Answer(key, text string) (reply string, handled, done, won
 		}
 	case *kuismathState:
 		if _, ok := ParseMathAnswer(text); !ok {
+			return "", false, false, false
+		}
+	case *kimiaState:
+		if typed.isNumeric {
+			if _, ok := ParseMathAnswer(text); !ok {
+				return "", false, false, false
+			}
+		} else if len([]rune(text)) > 40 {
+			return "", false, false, false
+		} else if _, valid := kuisOptionIndex(typed.options, text); !valid {
 			return "", false, false, false
 		}
 	case *tebakState, *familyState, *lontongState, *emojiState, *benderaState:

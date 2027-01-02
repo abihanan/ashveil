@@ -532,9 +532,9 @@ func (b *bot) processMessage(evt *events.Message) error {
 	if b.groupCategoryOn(chat, isGroup, "game") {
 		if isGroup {
 			chatKey := chat.ToNonAD().String()
-			if res := b.games.AnswerKuisGroup(chatKey, walletID(info), playerName(info), text); res.Handled {
-				logx.Infof("jawaban kuis grup diproses chat=%s %s", chatKind(isGroup, chat), senderInfo(info))
-				return b.replyGroupKuisResult(ctx, chat, evt, res)
+			if res := b.games.AnswerGroupLobby(chatKey, walletID(info), playerName(info), text); res.Handled {
+				logx.Infof("jawaban game grup diproses chat=%s %s", chatKind(isGroup, chat), senderInfo(info))
+				return b.replyGroupLobbyResult(ctx, chat, evt, res)
 			}
 		}
 		reward := b.games.Reward(key)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -24,24 +25,58 @@ func parseKuisGroupLevel(s string) (commands.Difficulty, bool) {
 	return "", false
 }
 
-func (b *bot) replyGroupKuisResult(ctx context.Context, chat types.JID, evt *events.Message, res commands.GroupKuisResult) error {
-	if res.OK && res.WinnerID != "" && res.Reward > 0 {
-		granted, coins, ok := b.addFreeGameCoins(res.WinnerID, res.Reward)
+func (b *bot) replyGroupLobbyResult(ctx context.Context, chat types.JID, evt *events.Message, res commands.GroupLobbyResult) error {
+	if len(res.Refunds) > 0 {
+		b.applyCredits(res.Refunds)
+	}
+	if res.OK && res.WinnerID != "" {
 		switch {
-		case ok && granted > 0:
-			res.Text += fmt.Sprintf("\n🪙 +%d koin (saldo: %d)", granted, coins)
-		case ok && granted == 0:
-			res.Text += fmt.Sprintf("\n🪙 Hadiah game gratis hari ini sudah mencapai batas %d koin.", b.ecoConfig().GameCap)
+		case res.Pot > 0:
+			if coins, net, ok := b.creditPoolPayout(res.WinnerID, res.Pot, "game"); ok {
+				taxNote := ""
+				if tax := res.Pot - net; tax > 0 {
+					taxNote = fmt.Sprintf(" (termasuk pajak %d koin ke kas bot)", tax)
+				}
+				res.Text += fmt.Sprintf("\n🪙 Pemenang +%d koin%s (saldo: %d)", net, taxNote, coins)
+			}
+			b.recordBetStat(res.WinnerID, true)
+		case res.Reward > 0:
+			granted, coins, ok := b.addFreeGameCoins(res.WinnerID, res.Reward)
+			switch {
+			case ok && granted > 0:
+				res.Text += fmt.Sprintf("\n🪙 +%d koin (saldo: %d)", granted, coins)
+			case ok && granted == 0:
+				res.Text += fmt.Sprintf("\n🪙 Hadiah game gratis hari ini sudah mencapai batas %d koin.", b.ecoConfig().GameCap)
+			}
+			b.recordGameStat(res.WinnerID, true)
 		}
-		b.recordGameStat(res.WinnerID, true)
+	}
+	if res.HasPrompt && res.Prompt.ImageURL != "" {
+		ictx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		defer cancel()
+		data, mime, derr := downloadGameImage(ictx, res.Prompt.ImageURL)
+		if derr != nil {
+			return b.replyText(ctx, chat, evt, res.Prompt.Caption+"\n"+res.Prompt.ImageURL)
+		}
+		return b.sendImage(ctx, chat, evt, data, mime, res.Prompt.Caption, false)
 	}
 	return b.replyText(ctx, chat, evt, res.Text)
 }
 
-func (b *bot) handleKuis(r *cmdRequest) error {
-	if !r.isGroup {
-		return b.handleGame(r, "kuis")
+func (b *bot) replyGroupKuisResult(ctx context.Context, chat types.JID, evt *events.Message, res commands.GroupKuisResult) error {
+	return b.replyGroupLobbyResult(ctx, chat, evt, res)
+}
+
+func validLobbyStartArg(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "mudah", "gampang", "easy", "ringan", "noob", "pemula", "sedang", "normal", "sulit", "hard", "expert", "susah", "dewa":
+		return true
 	}
+	_, ok := commands.ParseBetAmount(s)
+	return ok
+}
+
+func (b *bot) handleGroupLobby(r *cmdRequest, gameKey string) error {
 	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
 	if !b.groupCategoryOn(chat, true, "game") {
 		return b.replyText(ctx, chat, evt, "Fitur game sedang dimatikan di grup ini oleh admin.")
@@ -55,65 +90,94 @@ func (b *bot) handleKuis(r *cmdRequest) error {
 	if len(fields) > 0 {
 		sub = fields[0]
 	}
-	const usage = "Pakai: .kuis [mudah|sedang|sulit] untuk buka kuis grup, .kuis join untuk ikut, .kuis start untuk mulai (host), .kuis batal untuk batal."
+	usage := fmt.Sprintf("Pakai: .%s [mudah|sedang|sulit] [taruhan] untuk buka lobi grup, .%s join untuk ikut, .%s start untuk mulai (host), .%s batal untuk batal.", gameKey, gameKey, gameKey, gameKey)
 
-	phase, exists := b.games.KuisGroupPhase(chatKey)
+	phase, lobbyGame, exists := b.games.GroupLobbyPhase(chatKey)
+	if exists && lobbyGame != gameKey {
+		return b.replyText(ctx, chat, evt, fmt.Sprintf("Masih ada lobi %s yang berjalan di grup ini. Tunggu selesai atau host ketik .%s batal.", lobbyGame, lobbyGame))
+	}
 	if exists && phase == "playing" {
 		switch sub {
 		case "status":
-			status, _ := b.games.KuisGroupStatus(chatKey)
+			status, _ := b.games.GroupLobbyStatus(chatKey)
 			return b.replyText(ctx, chat, evt, status)
 		case "batal", "cancel":
-			return b.replyGroupKuisResult(ctx, chat, evt, b.games.CancelKuisGroup(chatKey, myID))
+			return b.replyGroupLobbyResult(ctx, chat, evt, b.games.CancelGroupLobby(chatKey, myID))
 		case "join", "gabung", "start", "mulai", "keluar", "leave", "out":
-			return b.replyText(ctx, chat, evt, "Kuis sedang berjalan. Jawab soalnya atau host ketik .kuis batal.")
+			return b.replyText(ctx, chat, evt, fmt.Sprintf("Game sedang berjalan. Jawab soalnya atau host ketik .%s batal.", gameKey))
 		}
 		if trimmed == "" {
-			status, _ := b.games.KuisGroupStatus(chatKey)
+			status, _ := b.games.GroupLobbyStatus(chatKey)
 			return b.replyText(ctx, chat, evt, status)
 		}
-		res := b.games.AnswerKuisGroup(chatKey, myID, name, trimmed)
+		res := b.games.AnswerGroupLobby(chatKey, myID, name, trimmed)
 		if !res.Handled {
 			if res.Text != "" {
 				return b.replyText(ctx, chat, evt, res.Text)
 			}
-			return b.replyText(ctx, chat, evt, "Jawab dengan huruf A-D atau teks pilihan. Ketik .kuis untuk lihat soal.")
+			return b.replyText(ctx, chat, evt, fmt.Sprintf("Kirim jawabanmu sebagai teks biasa atau .%s <jawaban>.", gameKey))
 		}
-		return b.replyGroupKuisResult(ctx, chat, evt, res)
+		return b.replyGroupLobbyResult(ctx, chat, evt, res)
 	}
 
 	if exists {
 		switch sub {
 		case "", "status":
-			status, _ := b.games.KuisGroupStatus(chatKey)
+			status, _ := b.games.GroupLobbyStatus(chatKey)
 			return b.replyText(ctx, chat, evt, status)
 		case "join", "gabung":
-			return b.replyGroupKuisResult(ctx, chat, evt, b.games.JoinKuisGroup(chatKey, myID, name))
+			bet, hasBet := b.games.GroupLobbyBet(chatKey)
+			if hasBet && bet > 0 {
+				if paid, derr := b.debitBet(ctx, evt, chat, info, bet, bet*2, "game_lobby"); !paid {
+					return derr
+				}
+				res := b.games.JoinGroupLobby(chatKey, myID, name)
+				if !res.OK {
+					b.refundStake(myID, bet)
+				}
+				return b.replyGroupLobbyResult(ctx, chat, evt, res)
+			}
+			return b.replyGroupLobbyResult(ctx, chat, evt, b.games.JoinGroupLobby(chatKey, myID, name))
 		case "start", "mulai":
-			return b.replyGroupKuisResult(ctx, chat, evt, b.games.StartKuisGroup(chatKey, myID))
+			return b.replyGroupLobbyResult(ctx, chat, evt, b.games.StartGroupLobby(chatKey, myID))
 		case "batal", "cancel":
-			return b.replyGroupKuisResult(ctx, chat, evt, b.games.CancelKuisGroup(chatKey, myID))
+			return b.replyGroupLobbyResult(ctx, chat, evt, b.games.CancelGroupLobby(chatKey, myID))
 		case "keluar", "leave", "out":
-			return b.replyGroupKuisResult(ctx, chat, evt, b.games.LeaveKuisGroup(chatKey, myID))
+			return b.replyGroupLobbyResult(ctx, chat, evt, b.games.LeaveGroupLobby(chatKey, myID))
 		}
-		return b.replyText(ctx, chat, evt, "Lobi kuis sedang menunggu. Ketik .kuis join, .kuis start (host), atau .kuis batal.")
+		return b.replyText(ctx, chat, evt, fmt.Sprintf("Lobi sedang menunggu. Ketik .%s join, .%s start (host), atau .%s batal.", gameKey, gameKey, gameKey))
 	}
 
 	switch sub {
 	case "", "status":
 		return b.replyText(ctx, chat, evt, usage)
-	case "join", "gabung":
-		return b.replyGroupKuisResult(ctx, chat, evt, b.games.JoinKuisGroup(chatKey, myID, name))
-	case "start", "mulai":
-		return b.replyGroupKuisResult(ctx, chat, evt, b.games.StartKuisGroup(chatKey, myID))
-	case "batal", "cancel", "keluar", "leave", "out":
-		return b.replyGroupKuisResult(ctx, chat, evt, b.games.CancelKuisGroup(chatKey, myID))
-	}
-	diff, ok := parseKuisGroupLevel(trimmed)
-	if !ok {
+	case "join", "gabung", "start", "mulai", "batal", "cancel", "keluar", "leave", "out":
 		return b.replyText(ctx, chat, evt, usage)
 	}
-	return b.replyGroupKuisResult(ctx, chat, evt, b.games.CreateKuisGroup(chatKey, myID, name, diff))
+	for _, f := range fields {
+		if !validLobbyStartArg(f) {
+			return b.replyText(ctx, chat, evt, usage)
+		}
+	}
+	stake, diff, proceed, err := b.debitGameBet(ctx, evt, chat, trimmed, info)
+	if err != nil {
+		return err
+	}
+	if !proceed {
+		return nil
+	}
+	res := b.games.CreateGroupLobby(chatKey, gameKey, myID, name, diff, stake)
+	if !res.OK && stake > 0 {
+		b.refundStake(myID, stake)
+	}
+	return b.replyGroupLobbyResult(ctx, chat, evt, res)
+}
+
+func (b *bot) handleKuis(r *cmdRequest) error {
+	if !r.isGroup {
+		return b.handleGame(r, "kuis")
+	}
+	return b.handleGroupLobby(r, "kuis")
 }
 
 func (b *bot) replyTttDuelResult(ctx context.Context, chat types.JID, evt *events.Message, res commands.TttDuelResult) error {
@@ -228,4 +292,69 @@ func (b *bot) handleTicTacToe(r *cmdRequest) error {
 		return b.replyTttDuelResult(ctx, chat, evt, res)
 	}
 	return b.handleGame(r, "tictactoe")
+}
+
+func (b *bot) replySuitGroupResult(ctx context.Context, chat types.JID, evt *events.Message, res commands.SuitGroupResult) error {
+	if res.OK && len(res.Winners) > 0 {
+		var notes []string
+		for _, id := range res.Winners {
+			granted, _, ok := b.addFreeGameCoins(id, commands.GameReward)
+			if ok && granted > 0 {
+				notes = append(notes, fmt.Sprintf("+%d koin", granted))
+			}
+			b.recordGameStat(id, true)
+		}
+		if len(notes) > 0 {
+			res.Text += "\n🪙 Pemenang masing-masing " + notes[0] + " (batas hadiah gratis harian berlaku)."
+		}
+	}
+	return b.replyText(ctx, chat, evt, res.Text)
+}
+
+func (b *bot) handleSuitGroup(r *cmdRequest) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
+	if !b.groupCategoryOn(chat, true, "game") {
+		return b.replyText(ctx, chat, evt, "Fitur game sedang dimatikan di grup ini oleh admin.")
+	}
+	chatKey := chat.ToNonAD().String()
+	myID := walletID(info)
+	name := playerName(info)
+	fields := strings.Fields(args)
+	sub := ""
+	if len(fields) > 0 {
+		sub = strings.ToLower(fields[0])
+	}
+	const usage = "Pakai: .suit batu|gunting|kertas untuk ikut suit grup, .suit start untuk mulai (host), .suit batal untuk batal."
+	switch sub {
+	case "":
+		if status, ok := b.games.SuitGroupStatus(chatKey); ok {
+			return b.replyText(ctx, chat, evt, status)
+		}
+		return b.replyText(ctx, chat, evt, usage)
+	case "status":
+		if status, ok := b.games.SuitGroupStatus(chatKey); ok {
+			return b.replyText(ctx, chat, evt, status)
+		}
+		return b.replyText(ctx, chat, evt, usage)
+	case "start", "mulai":
+		return b.replySuitGroupResult(ctx, chat, evt, b.games.StartSuitGroup(chatKey, myID))
+	case "batal", "cancel":
+		return b.replySuitGroupResult(ctx, chat, evt, b.games.CancelSuitGroup(chatKey, myID))
+	case "keluar", "leave", "out":
+		return b.replySuitGroupResult(ctx, chat, evt, b.games.LeaveSuitGroup(chatKey, myID))
+	case "join", "gabung":
+		if len(fields) != 2 {
+			return b.replyText(ctx, chat, evt, usage)
+		}
+		choice, ok := commands.NormalizeSuit(fields[1])
+		if !ok {
+			return b.replyText(ctx, chat, evt, usage)
+		}
+		return b.replySuitGroupResult(ctx, chat, evt, b.games.JoinSuitGroup(chatKey, myID, name, choice))
+	}
+	choice, ok := commands.NormalizeSuit(sub)
+	if !ok {
+		return b.replyText(ctx, chat, evt, usage)
+	}
+	return b.replySuitGroupResult(ctx, chat, evt, b.games.JoinSuitGroup(chatKey, myID, name, choice))
 }

@@ -11,7 +11,7 @@ import (
 
 // Bank soal tebak* tersimpan lokal (database publik BochilTeam).
 //
-//go:embed gamedata/tebakgambar.json gamedata/tebakkata.json gamedata/tebakkalimat.json gamedata/tebaklirik.json gamedata/tebaktebakan.json gamedata/tebakkabupaten.json gamedata/tebakkimia.json gamedata/asahotak.json gamedata/siapakahaku.json gamedata/susunkata.json gamedata/tekateki.json
+//go:embed gamedata/tebakgambar.json gamedata/tebakkata.json gamedata/tebakkalimat.json gamedata/tebaklirik.json gamedata/tebaktebakan.json gamedata/tebakkabupaten.json gamedata/asahotak.json gamedata/siapakahaku.json gamedata/susunkata.json gamedata/tekateki.json
 var gameBankFS embed.FS
 
 var gameBanksOnce sync.Once
@@ -19,7 +19,7 @@ var gameBanks map[string][]map[string]string
 
 var gameBankFiles = []string{
 	"tebakgambar", "tebakkata", "tebakkalimat", "tebaklirik", "tebaktebakan",
-	"tebakkabupaten", "tebakkimia", "asahotak", "siapakahaku", "susunkata", "tekateki",
+	"tebakkabupaten", "asahotak", "siapakahaku", "susunkata", "tekateki",
 }
 
 func loadGameBanks() map[string][]map[string]string {
@@ -317,15 +317,6 @@ var bankGames = []bankGame{
 			return bankPrompt(diff,
 				fmt.Sprintf("🔀 Susun kata: %s%s\nSusun jadi kata yang benar!", q, suffix),
 				fmt.Sprintf("🔀 Susun kata (%s): %s%s\nSusun jadi kata yang benar!", diff, q, suffix))
-		},
-	},
-	{
-		key: "tebakkimia", bank: "tebakkimia", answerKeys: []string{"lambang", "symbol", "jawaban"},
-		prompt: func(diff Difficulty, e map[string]string) string {
-			unsur := bankField(e, "unsur", "name", "element")
-			return bankPrompt(diff,
-				fmt.Sprintf("⚗️ Tebak kimia: lambang unsur %s?\nKirim lambangnya (mis. Au).", unsur),
-				fmt.Sprintf("⚗️ Tebak kimia (%s): lambang unsur %s?\nKirim lambangnya (mis. Au).", diff, unsur))
 		},
 	},
 	{

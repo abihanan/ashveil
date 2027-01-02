@@ -65,6 +65,9 @@ func (b *bot) replyBetResult(ctx context.Context, chat types.JID, evt *events.Me
 }
 
 func (b *bot) handleSlot(r *cmdRequest) error {
+	if r.isGroup {
+		return b.handleCasinoTable(r, "slot")
+	}
 	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
@@ -90,6 +93,9 @@ func (b *bot) handleSlot(r *cmdRequest) error {
 }
 
 func (b *bot) handleRoulette(r *cmdRequest) error {
+	if r.isGroup {
+		return b.handleCasinoTable(r, "roulette")
+	}
 	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
@@ -125,6 +131,9 @@ func (b *bot) handleRoulette(r *cmdRequest) error {
 }
 
 func (b *bot) handleDadu(r *cmdRequest) error {
+	if r.isGroup {
+		return b.handleCasinoTable(r, "dadu")
+	}
 	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
@@ -160,6 +169,9 @@ func (b *bot) handleDadu(r *cmdRequest) error {
 }
 
 func (b *bot) handleKoin(r *cmdRequest) error {
+	if r.isGroup {
+		return b.handleCasinoTable(r, "koin")
+	}
 	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
@@ -333,4 +345,155 @@ func (b *bot) handleBlackjack(r *cmdRequest) error {
 		return err
 	}
 	return b.replyBetResult(ctx, chat, evt, info, res.Text, res.Payout, res.Outcome)
+}
+
+// parseCasinoTableBetChoice membaca taruhan + pilihan untuk meja judi grup.
+func parseCasinoTableBetChoice(kind string, fields []string) (int64, commands.CasinoChoice, bool) {
+	if len(fields) == 0 {
+		return 0, commands.CasinoChoice{}, false
+	}
+	bet, ok := commands.ParseBetAmount(fields[0])
+	if !ok {
+		return 0, commands.CasinoChoice{}, false
+	}
+	rest := fields[1:]
+	switch kind {
+	case "slot":
+		if len(rest) != 0 {
+			return 0, commands.CasinoChoice{}, false
+		}
+		return bet, commands.CasinoChoice{}, true
+	case "roulette":
+		if len(rest) == 0 {
+			return 0, commands.CasinoChoice{}, false
+		}
+		choice, ok := commands.ParseRouletteChoice(strings.Join(rest, " "))
+		if !ok {
+			return 0, commands.CasinoChoice{}, false
+		}
+		return bet, commands.CasinoChoice{Roulette: choice}, true
+	case "dadu":
+		if len(rest) != 1 {
+			return 0, commands.CasinoChoice{}, false
+		}
+		guess, err := strconv.Atoi(rest[0])
+		if err != nil || guess < 1 || guess > 6 {
+			return 0, commands.CasinoChoice{}, false
+		}
+		return bet, commands.CasinoChoice{Guess: guess}, true
+	case "koin":
+		if len(rest) != 1 {
+			return 0, commands.CasinoChoice{}, false
+		}
+		guess, ok := commands.NormalizeCoinChoice(rest[0])
+		if !ok {
+			return 0, commands.CasinoChoice{}, false
+		}
+		return bet, commands.CasinoChoice{Coin: guess}, true
+	}
+	return 0, commands.CasinoChoice{}, false
+}
+
+func casinoTableMaxPayout(kind string, bet int64) int64 {
+	switch kind {
+	case "slot":
+		return bet * 10
+	case "roulette":
+		return bet * 36
+	case "dadu":
+		return bet * 5
+	case "koin":
+		return bet * 2
+	}
+	return bet
+}
+
+func (b *bot) replyCasinoTableResult(ctx context.Context, chat types.JID, evt *events.Message, res commands.CasinoTableResult) error {
+	if len(res.Refunds) > 0 {
+		b.applyCredits(res.Refunds)
+	}
+	if len(res.Payouts) > 0 {
+		var taxTotal int64
+		for _, c := range res.Payouts {
+			if _, net, ok := b.creditPoolPayout(c.ID, c.Amount, "judi"); ok && net < c.Amount {
+				taxTotal += c.Amount - net
+			}
+		}
+		if taxTotal > 0 {
+			res.Text += fmt.Sprintf("\nTermasuk pajak %d koin ke kas bot.", taxTotal)
+		}
+	}
+	if res.OK {
+		b.recordOutcomes(res.Outcomes)
+	}
+	return b.replyText(ctx, chat, evt, res.Text)
+}
+
+func (b *bot) handleCasinoTable(r *cmdRequest, kind string) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
+	if !b.groupCategoryOn(chat, true, "game") {
+		return b.replyText(ctx, chat, evt, "Fitur game sedang dimatikan di grup ini oleh admin.")
+	}
+	chatKey := chat.ToNonAD().String()
+	myID := walletID(info)
+	name := playerName(info)
+	fields := strings.Fields(args)
+	sub := ""
+	if len(fields) > 0 {
+		sub = strings.ToLower(fields[0])
+	}
+	usage := map[string]string{
+		"slot":     "Pakai: .slot <taruhan> untuk buka meja grup, .slot join <taruhan> untuk ikut, .slot start untuk mulai (host).",
+		"roulette": "Pakai: .roulette <taruhan> merah|hitam|hijau|<angka> untuk buka meja grup, .roulette join <taruhan> <pilihan> untuk ikut, .roulette start (host).",
+		"dadu":     "Pakai: .dadu <taruhan> <1-6> untuk buka meja grup, .dadu join <taruhan> <1-6> untuk ikut, .dadu start (host).",
+		"koin":     "Pakai: .koin <taruhan> angka|gambar untuk buka meja grup, .koin join <taruhan> <pilihan> untuk ikut, .koin start (host).",
+	}[kind]
+
+	switch sub {
+	case "":
+		if _, status, ok := b.games.CasinoTableStatus(chatKey); ok {
+			return b.replyText(ctx, chat, evt, status)
+		}
+		return b.replyText(ctx, chat, evt, usage)
+	case "status":
+		if _, status, ok := b.games.CasinoTableStatus(chatKey); ok {
+			return b.replyText(ctx, chat, evt, status)
+		}
+		return b.replyText(ctx, chat, evt, usage)
+	case "start", "mulai":
+		return b.replyCasinoTableResult(ctx, chat, evt, b.games.StartCasinoTable(chatKey, myID))
+	case "batal", "cancel":
+		return b.replyCasinoTableResult(ctx, chat, evt, b.games.CancelCasinoTable(chatKey, myID))
+	case "keluar", "leave", "out":
+		return b.replyCasinoTableResult(ctx, chat, evt, b.games.LeaveCasinoTable(chatKey, myID))
+	case "join", "gabung":
+		bet, choice, ok := parseCasinoTableBetChoice(kind, fields[1:])
+		if !ok {
+			return b.replyText(ctx, chat, evt, usage)
+		}
+		if paid, derr := b.debitBet(ctx, evt, chat, info, bet, casinoTableMaxPayout(kind, bet), kind+"_meja"); !paid {
+			return derr
+		}
+		res := b.games.JoinCasinoTable(chatKey, myID, name, bet, choice)
+		if !res.OK {
+			b.refundStake(myID, bet)
+		}
+		return b.replyCasinoTableResult(ctx, chat, evt, res)
+	}
+
+	if existingKind, _, exists := b.games.CasinoTableStatus(chatKey); exists {
+		return b.replyText(ctx, chat, evt, fmt.Sprintf("Masih ada meja %s di grup ini. Ikut dengan .%s join atau tunggu selesai.", existingKind, existingKind))
+	}
+	bet, choice, ok := parseCasinoTableBetChoice(kind, fields)
+	if !ok {
+		return b.replyText(ctx, chat, evt, usage)
+	}
+	if paid, derr := b.debitBet(ctx, evt, chat, info, bet, casinoTableMaxPayout(kind, bet), kind+"_meja"); !paid {
+		return derr
+	}
+	res := b.games.CreateCasinoTable(chatKey, kind, myID, name, bet, choice)
+	if !res.OK {
+		b.refundStake(myID, bet)
+	}
+	return b.replyCasinoTableResult(ctx, chat, evt, res)
 }

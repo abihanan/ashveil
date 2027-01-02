@@ -203,7 +203,7 @@ var commandRegistry = []cmdEntry{
 		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "tebak") },
 	},
 	{
-		Info:    commands.CommandInfo{Name: "kuismath", Aliases: []string{"math"}, Category: "Game", Usage: ".kuismath [mudah|sedang|sulit|jawaban]", Help: "game soal matematika per level: aritmetika, aljabar, geometri, persen, kecepatan, rata-rata, pecahan; jawaban angka bulat/desimal.", Main: true},
+		Info:    commands.CommandInfo{Name: "kuismath", Aliases: []string{"math"}, Category: "Game", Usage: ".kuismath [mudah|sedang|sulit|jawaban]", Help: "game soal matematika per level: aritmetika, aljabar, geometri, persen, kecepatan, rata-rata, pecahan; jawaban angka bulat/desimal; di grup jadi lobi bersama.", Main: true},
 		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "kuismath") },
 	},
 	{
@@ -223,7 +223,7 @@ var commandRegistry = []cmdEntry{
 		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "family100") },
 	},
 	{
-		Info:    commands.CommandInfo{Name: "kuis", Aliases: []string{"trivia"}, Category: "Game", Usage: ".kuis [mudah|sedang|sulit|A-D]", Help: "kuis pilihan ganda per level; di grup jadi kuis bersama (lobby .kuis join, .kuis start, siapa cepat jawab, hadiah per level).", Main: true},
+		Info:    commands.CommandInfo{Name: "kuis", Aliases: []string{"trivia"}, Category: "Game", Usage: ".kuis [mudah|sedang|sulit|A-D]", Help: "kuis pilihan ganda per level; di grup jadi lobi bersama (.kuis join, .kuis start, siapa cepat benar menang; tiap pemain punya jatah salah per level).", Main: true},
 		Handler: (*bot).handleKuis,
 	},
 	{
@@ -275,8 +275,8 @@ var commandRegistry = []cmdEntry{
 		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "susunkata") },
 	},
 	{
-		Info:    commands.CommandInfo{Name: "tebakkimia", Category: "Game", Usage: ".tebakkimia [mudah|sedang|sulit|lambang]", Help: "tebak lambang unsur kimia; level mengatur kesempatan."},
-		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "tebakkimia") },
+		Info:    commands.CommandInfo{Name: "kuiskimia", Aliases: []string{"kimia"}, Category: "Game", Usage: ".kuiskimia [mudah|sedang|sulit|jawaban]", Help: "kuis kimia campuran hitungan mol/konsentrasi/pH/STP dan pilihan ganda konsep unsur, rumus, konfigurasi, ikatan, asam-basa; di grup jadi lobi bersama.", Main: true},
+		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "kuiskimia") },
 	},
 	{
 		Info:    commands.CommandInfo{Name: "tebakkabupaten", Category: "Game", Usage: ".tebakkabupaten [mudah|sedang|sulit|jawaban]", Help: "tebak kabupaten/kota dari gambar lambang/tempat; level mengatur kesempatan."},
@@ -287,7 +287,7 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleTicTacToe,
 	},
 	{
-		Info:    commands.CommandInfo{Name: "suit", Category: "Game", Usage: ".suit batu|gunting|kertas", Help: "suit melawan bot.", Main: true},
+		Info:    commands.CommandInfo{Name: "suit", Category: "Game", Usage: ".suit batu|gunting|kertas", Help: "suit melawan bot; di grup jadi suit serentak (.suit start oleh host, pemenang pilihan yang mengalahkan semua pilihan lain).", Main: true},
 		Handler: (*bot).handleSuit,
 	},
 	{
@@ -299,19 +299,19 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleBlackjack,
 	},
 	{
-		Info:    commands.CommandInfo{Name: "slot", Category: "Judi", Usage: ".slot <taruhan>", Help: "slot 3 reel (taruhan koin).", Main: true},
+		Info:    commands.CommandInfo{Name: "slot", Category: "Judi", Usage: ".slot <taruhan> / .slot join <taruhan> / .slot start", Help: "slot 3 reel (taruhan koin); di grup jadi meja bersama, reel diputar per pemain.", Main: true},
 		Handler: (*bot).handleSlot,
 	},
 	{
-		Info:    commands.CommandInfo{Name: "roulette", Aliases: []string{"roul", "rolet"}, Category: "Judi", Usage: ".roulette <taruhan> merah|hitam|hijau|<angka>", Help: "roulette 0-36 (taruhan koin).", Main: true},
+		Info:    commands.CommandInfo{Name: "roulette", Aliases: []string{"roul", "rolet"}, Category: "Judi", Usage: ".roulette <taruhan> merah|hitam|hijau|<angka> / join / start", Help: "roulette 0-36 (taruhan koin); di grup jadi meja bersama dengan satu hasil untuk semua.", Main: true},
 		Handler: (*bot).handleRoulette,
 	},
 	{
-		Info:    commands.CommandInfo{Name: "dadu", Aliases: []string{"dice"}, Category: "Judi", Usage: ".dadu <taruhan> <1-6>", Help: "tebak hasil dadu, menang x5 (taruhan koin).", Main: true},
+		Info:    commands.CommandInfo{Name: "dadu", Aliases: []string{"dice"}, Category: "Judi", Usage: ".dadu <taruhan> <1-6> / join / start", Help: "tebak hasil dadu, menang x5 (taruhan koin); di grup jadi meja bersama dengan satu hasil untuk semua.", Main: true},
 		Handler: (*bot).handleDadu,
 	},
 	{
-		Info:    commands.CommandInfo{Name: "koin", Aliases: []string{"coinflip", "flip"}, Category: "Judi", Usage: ".koin <taruhan> angka|gambar", Help: "lempar koin, menang x2 (taruhan koin).", Main: true},
+		Info:    commands.CommandInfo{Name: "koin", Aliases: []string{"coinflip", "flip"}, Category: "Judi", Usage: ".koin <taruhan> angka|gambar / join / start", Help: "lempar koin, menang x2 (taruhan koin); di grup jadi meja bersama dengan satu hasil untuk semua.", Main: true},
 		Handler: (*bot).handleKoin,
 	},
 	{

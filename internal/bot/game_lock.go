@@ -7,7 +7,13 @@ import (
 // groupGameActive true kalau grup punya game multiplayer yang belum selesai.
 func (b *bot) groupGameActive(chatKey string) bool {
 	if b.games != nil {
-		if _, ok := b.games.KuisGroupPhase(chatKey); ok {
+		if _, _, ok := b.games.GroupLobbyPhase(chatKey); ok {
+			return true
+		}
+		if _, _, ok := b.games.CasinoTableStatus(chatKey); ok {
+			return true
+		}
+		if _, ok := b.games.SuitGroupStatus(chatKey); ok {
 			return true
 		}
 		if _, ok := b.games.TttDuelStatus(chatKey); ok {

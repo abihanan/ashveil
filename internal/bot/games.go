@@ -68,6 +68,9 @@ func (b *bot) gameKey(ctx context.Context, evt *events.Message, chat types.JID, 
 }
 
 func (b *bot) handleSuit(r *cmdRequest) error {
+	if r.isGroup {
+		return b.handleSuitGroup(r)
+	}
 	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
@@ -115,7 +118,19 @@ var gameStartSpecs = map[string]gameStartSpec{
 	"asahotak":       {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
 	"siapakahaku":    {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
 	"susunkata":      {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
-	"tebakkimia":     {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
+	"kuiskimia":      {activeMsg: "Masih ada kuis kimia berjalan. Kirim jawabanmu."},
+}
+
+// lobbyEligibleGames adalah game yang di grup dimainkan lewat lobi bersama;
+// di chat pribadi tetap solo.
+var lobbyEligibleGames = map[string]bool{
+	"tebak": true, "kuismath": true, "kuiskimia": true, "tebakangka": true,
+	"katla": true, "hangman": true, "family100": true, "kuis": true,
+	"caklontong": true, "tebakemoji": true, "tebakbendera": true,
+	"tebakgambar": true, "tebakkata": true, "tebakkalimat": true,
+	"tebaklagu": true, "tebaktebakan": true, "tekateki": true,
+	"asahotak": true, "siapakahaku": true, "susunkata": true,
+	"tebakkabupaten": true,
 }
 
 func parseIntegerArg(args string) (string, bool) {
@@ -144,6 +159,9 @@ func (b *bot) handleGame(r *cmdRequest, gameKey string) error {
 	spec, registered := gameStartSpecs[gameKey]
 	if !registered {
 		return b.replyText(ctx, chat, evt, "Game tidak dikenal.")
+	}
+	if isGroup && lobbyEligibleGames[gameKey] {
+		return b.handleGroupLobby(r, gameKey)
 	}
 	args = strings.TrimSpace(args)
 	if b.games.Active(key) {
