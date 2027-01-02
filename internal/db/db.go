@@ -176,6 +176,30 @@ CREATE TABLE IF NOT EXISTS market_seeds (
 	seed INTEGER NOT NULL,
 	PRIMARY KEY (asset, bucket)
 );
+CREATE TABLE IF NOT EXISTS market_price_history (
+	asset TEXT NOT NULL,
+	bucket INTEGER NOT NULL,
+	price INTEGER NOT NULL,
+	PRIMARY KEY (asset, bucket)
+);
+CREATE TABLE IF NOT EXISTS price_alerts (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id TEXT NOT NULL,
+	chat_jid TEXT NOT NULL,
+	asset TEXT NOT NULL,
+	direction TEXT NOT NULL,
+	target_price INTEGER NOT NULL,
+	active INTEGER NOT NULL DEFAULT 1,
+	fired_at INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_price_alerts_active ON price_alerts(active);
+CREATE TABLE IF NOT EXISTS finance_subs (
+	user_id TEXT PRIMARY KEY,
+	tier TEXT NOT NULL,
+	expires_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
 `
 
 func Open(path string) (*DB, error) {
@@ -207,19 +231,22 @@ func (db *DB) Close() error {
 
 // Pastikan *DB memenuhi semua interface domain.
 var (
-	_ WalletStore     = (*DB)(nil)
-	_ SettingsStore   = (*DB)(nil)
-	_ ReminderStore   = (*DB)(nil)
-	_ AFKStore        = (*DB)(nil)
-	_ MediaStore      = (*DB)(nil)
-	_ StatsStore      = (*DB)(nil)
-	_ ProfileStore    = (*DB)(nil)
-	_ RedeemStore     = (*DB)(nil)
-	_ LoanStore       = (*DB)(nil)
-	_ InvestmentStore = (*DB)(nil)
-	_ MarketStore     = (*DB)(nil)
-	_ MissionStore    = (*DB)(nil)
-	_ ShopStore       = (*DB)(nil)
-	_ SuggestionStore = (*DB)(nil)
-	_ ModerationStore = (*DB)(nil)
+	_ WalletStore       = (*DB)(nil)
+	_ SettingsStore     = (*DB)(nil)
+	_ ReminderStore     = (*DB)(nil)
+	_ AFKStore          = (*DB)(nil)
+	_ MediaStore        = (*DB)(nil)
+	_ StatsStore        = (*DB)(nil)
+	_ ProfileStore      = (*DB)(nil)
+	_ RedeemStore       = (*DB)(nil)
+	_ LoanStore         = (*DB)(nil)
+	_ InvestmentStore   = (*DB)(nil)
+	_ MarketStore       = (*DB)(nil)
+	_ MissionStore      = (*DB)(nil)
+	_ ShopStore         = (*DB)(nil)
+	_ SuggestionStore   = (*DB)(nil)
+	_ ModerationStore   = (*DB)(nil)
+	_ FinanceStore      = (*DB)(nil)
+	_ PriceAlertStore   = (*DB)(nil)
+	_ PriceHistoryStore = (*DB)(nil)
 )

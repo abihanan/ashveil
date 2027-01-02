@@ -862,9 +862,12 @@ func (c *Client) askWithTools(ctx context.Context, key, text, quotedText, profil
 
 	res, err := c.generate(ctx, system, contents, tools)
 	if err != nil && useTools && isToolsUnsupported(err) {
-		// Provider tidak mendukung tools: kirim menu sebagai konteks biasa.
+		// Provider tidak mendukung tools: kirim menu sebagai konteks biasa
+		// dan buang semua aturan tool agar model tidak diarahkan memanggil
+		// tool yang tidak ditawarkan.
 		useTools = false
 		tools = nil
+		system = baseSystem
 		if menu != "" {
 			system = baseSystem + "\n\nDaftar menu/perintah bot saat ini:\n" + menu
 		}

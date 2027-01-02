@@ -22,6 +22,9 @@ func attachStore(b *bot, store *db.DB) {
 	b.loans = store
 	b.investments = store
 	b.market = store
+	b.finance = store
+	b.priceAlerts = store
+	b.priceHistory = store
 	b.missions = store
 	b.shop = store
 	b.suggestions = store

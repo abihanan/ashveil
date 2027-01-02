@@ -24,6 +24,7 @@ type MarketAsset struct {
 
 type AssetQuote struct {
 	Asset     MarketAsset
+	Bucket    int64
 	Price     int64
 	PrevPrice int64
 }
@@ -50,6 +51,15 @@ var marketAssets = []MarketAsset{
 	{Code: "ASH", Name: "Ashveil Coin", MinPrice: 50, MaxPrice: 180},
 	{Code: "VEIL", Name: "Veil Tech", MinPrice: 120, MaxPrice: 450},
 	{Code: "GOLD", Name: "Emas Virtual", MinPrice: 300, MaxPrice: 850},
+	{Code: "SILV", Name: "Perak Virtual", MinPrice: 80, MaxPrice: 260},
+	{Code: "OIL", Name: "Minyak Virtual", MinPrice: 180, MaxPrice: 650},
+	{Code: "FOOD", Name: "Pangan Virtual", MinPrice: 40, MaxPrice: 140},
+	{Code: "GEM", Name: "Permata Virtual", MinPrice: 500, MaxPrice: 1500},
+}
+
+// MarketBucket adalah indeks periode harga sekarang (tiap MarketInterval).
+func MarketBucket(now time.Time) int64 {
+	return now.Unix() / int64(MarketInterval.Seconds())
 }
 
 func FindMarketAsset(raw string) (MarketAsset, bool) {
@@ -80,11 +90,12 @@ func seedFor(seeds []SeedFunc, asset string, bucket int64) int64 {
 }
 
 func MarketQuotes(now time.Time, seeds ...SeedFunc) []AssetQuote {
-	bucket := now.Unix() / int64(MarketInterval.Seconds())
+	bucket := MarketBucket(now)
 	out := make([]AssetQuote, 0, len(marketAssets))
 	for _, a := range marketAssets {
 		out = append(out, AssetQuote{
 			Asset:     a,
+			Bucket:    bucket,
 			Price:     assetPriceAtBucket(a, bucket, seedFor(seeds, a.Code, bucket)),
 			PrevPrice: assetPriceAtBucket(a, bucket-1, seedFor(seeds, a.Code, bucket-1)),
 		})
@@ -97,9 +108,10 @@ func QuoteForAsset(code string, now time.Time, seeds ...SeedFunc) (AssetQuote, b
 	if !ok {
 		return AssetQuote{}, false
 	}
-	bucket := now.Unix() / int64(MarketInterval.Seconds())
+	bucket := MarketBucket(now)
 	return AssetQuote{
 		Asset:     a,
+		Bucket:    bucket,
 		Price:     assetPriceAtBucket(a, bucket, seedFor(seeds, a.Code, bucket)),
 		PrevPrice: assetPriceAtBucket(a, bucket-1, seedFor(seeds, a.Code, bucket-1)),
 	}, true

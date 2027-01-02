@@ -24,7 +24,6 @@ logs
 # caches
 .cache
 *.test
-*_test.go
 
 # dokumen selain README dan personalities tidak ikut di repo
 *.md

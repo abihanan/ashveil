@@ -40,29 +40,35 @@ var (
 )
 
 type bot struct {
-	cfg         config.Config
-	wallet      db.WalletStore
-	settings    db.SettingsStore
-	reminders   db.ReminderStore
-	afk         db.AFKStore
-	mediaStore  db.MediaStore
-	stats       db.StatsStore
-	profiles    db.ProfileStore
-	redeemStore db.RedeemStore
-	loans       db.LoanStore
-	investments db.InvestmentStore
-	market      db.MarketStore
-	missions    db.MissionStore
-	shop        db.ShopStore
-	suggestions db.SuggestionStore
-	moderation  db.ModerationStore
-	ai          *ai.Client
-	aiSettings  *aiSettings
-	searcher    search.Searcher
-	wa          waTransport
-	media       *media.FFmpeg
+	cfg          config.Config
+	wallet       db.WalletStore
+	settings     db.SettingsStore
+	reminders    db.ReminderStore
+	afk          db.AFKStore
+	mediaStore   db.MediaStore
+	stats        db.StatsStore
+	profiles     db.ProfileStore
+	redeemStore  db.RedeemStore
+	loans        db.LoanStore
+	investments  db.InvestmentStore
+	market       db.MarketStore
+	finance      db.FinanceStore
+	priceAlerts  db.PriceAlertStore
+	priceHistory db.PriceHistoryStore
+	missions     db.MissionStore
+	shop         db.ShopStore
+	suggestions  db.SuggestionStore
+	moderation   db.ModerationStore
+	ai           *ai.Client
+	aiSettings   *aiSettings
+	searcher     search.Searcher
+	wa           waTransport
+	media        *media.FFmpeg
 
 	reminderMu sync.Mutex
+
+	marketMu         sync.Mutex
+	lastMarketBucket int64
 
 	stickerMu      sync.Mutex
 	stickerPending map[string]*stickerPending
@@ -82,6 +88,11 @@ type bot struct {
 
 	cooldownMu   sync.Mutex
 	cooldownLast map[string]time.Time
+
+	aiRateMu      sync.Mutex
+	aiUserHits    map[string][]time.Time
+	aiChatHits    map[string][]time.Time
+	lastBackupDay string
 
 	robMu         sync.Mutex
 	robLast       map[string]time.Time
@@ -353,6 +364,8 @@ func (b *bot) reminderLoop(ctx context.Context) {
 		case <-ticker.C:
 			b.flushReminders()
 			b.flushSuggestions()
+			b.flushMarketWatch()
+			b.flushDailyBackup()
 			b.cleanupState(time.Now())
 		}
 	}
@@ -585,11 +598,15 @@ func (b *bot) processMessage(evt *events.Message) error {
 		logx.Warnf("pesan AI ditolak: input melebihi batas chat=%s %s", chatKind(isGroup, chat), senderInfo(info))
 		return b.replyText(ctx, chat, evt, msg)
 	}
+	if !b.allowAIRequest(info, chat, isGroup) {
+		logx.Warnf("pesan AI ditolak: rate limit chat=%s %s", chatKind(isGroup, chat), senderInfo(info))
+		return b.replyText(ctx, chat, evt, aiLimitText)
+	}
 	start := time.Now()
 	logx.Infof("AI chat: chat=%s %s nama=%q", chatKind(isGroup, chat), senderInfo(info), calledName)
 	actx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	answer, err := b.ai.AskWithProfileAsTools(actx, historyKey(info), clean, quotedText(ci), b.aiSettings.profileFor(walletID(info)), calledName, b.economyAITools(chat, isGroup, evt, info))
+	answer, err := b.ai.AskWithProfileAsTools(actx, historyKey(info), clean, quotedText(ci), b.aiSettings.profileFor(walletID(info)), calledName, b.aiTools(chat, isGroup, evt, info))
 	if err != nil {
 		return err
 	}
@@ -658,6 +675,10 @@ func (b *bot) handleTanya(r *cmdRequest) error {
 	src := srcs[0]
 	if src.size > maxImageBytes {
 		return b.replyText(ctx, chat, evt, imageTooBigText())
+	}
+	if !b.allowAIRequest(info, chat, r.isGroup) {
+		logx.Warnf("tanya ditolak: rate limit chat=%s %s", chatKind(r.isGroup, chat), senderInfo(info))
+		return b.replyText(ctx, chat, evt, aiLimitText)
 	}
 	dctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()

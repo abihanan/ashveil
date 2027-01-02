@@ -163,8 +163,24 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleWithdrawInvest,
 	},
 	{
-		Info:    commands.CommandInfo{Name: "pasar", Aliases: []string{"market", "saham", "portofolio", "porto"}, Category: "Ekonomi", Usage: ".pasar", Help: "lihat harga aset (ASH/VEIL/GOLD) yang update tiap 30 menit dan portofoliomu.", Main: true},
+		Info:    commands.CommandInfo{Name: "pasar", Aliases: []string{"market", "saham", "portofolio", "porto"}, Category: "Ekonomi", Usage: ".pasar", Help: "lihat harga aset (ASH/VEIL/GOLD/SILV/OIL/FOOD/GEM) yang update tiap 30 menit dan portofoliomu.", Main: true},
 		Handler: (*bot).handlePasar,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "keuangan", Aliases: []string{"finance", "pengelola"}, Category: "Ekonomi", Usage: ".keuangan [langganan <dasar|ahli|sultan>|rekomendasi [aset]]", Help: "pengelola keuangan langganan (mulai 1.000.000 koin/30 hari): rekomendasi aset dari tren harga, paket Ahli ke atas juga menyarankan portofoliomu.", Main: true},
+		Handler: (*bot).handleKeuangan,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "alert", Aliases: []string{"alertharga", "pricealert"}, Category: "Ekonomi", Usage: ".alert <aset> <atas|bawah> <harga>", Help: "pasang alert harga satu kali; bot mengirim pesan ke chat ini saat harga aset menyentuh target.", Main: true},
+		Handler: (*bot).handleAlert,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "alerts", Category: "Ekonomi", Usage: ".alerts", Help: "lihat alert harga aktif milikmu.", Main: true},
+		Handler: (*bot).handleAlerts,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "hapusalert", Category: "Ekonomi", Usage: ".hapusalert <id>", Help: "hapus alert harga berdasarkan ID dari .alerts.", Main: true},
+		Handler: (*bot).handleHapusAlert,
 	},
 	{
 		Info:    commands.CommandInfo{Name: "beli", Aliases: []string{"belisaham", "buy"}, Category: "Ekonomi", Usage: ".beli <aset> <jumlah|all>", Help: "beli unit aset di pasar (.pasar).", Main: true},

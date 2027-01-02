@@ -4,14 +4,12 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
 	"ashveil/internal/ai"
 	"ashveil/internal/commands"
-	"ashveil/internal/guard"
 	"ashveil/internal/logx"
 )
 
@@ -78,7 +76,7 @@ func (b *bot) runEconomyAITool(ctx context.Context, chat types.JID, isGroup bool
 		return strings.TrimSpace(sb.String())
 	}
 
-	targetID, own, msg := b.economyAITarget(ctx, chat, isGroup, evt, info, targetRaw)
+	targetID, own, msg := b.aiDataTarget(ctx, chat, isGroup, evt, info, targetRaw)
 	if msg != "" {
 		return msg
 	}
@@ -140,119 +138,4 @@ func (b *bot) runEconomyAITool(ctx context.Context, chat types.JID, isGroup bool
 		}
 		return strings.TrimSpace(sb.String())
 	}
-}
-
-// economyAITarget menentukan ID dompet dari argumen target AI. Target dari
-// reply/mention pesan pengguna dipercaya sebagai anggota grup; nomor dari
-// argumen AI harus terverifikasi ada di daftar anggota grup.
-func (b *bot) economyAITarget(ctx context.Context, chat types.JID, isGroup bool, evt *events.Message, info types.MessageInfo, raw string) (targetID string, own bool, errMsg string) {
-	selfID := walletID(info)
-	lower := strings.ToLower(strings.TrimSpace(raw))
-	if lower == "" || lower == "saya" || lower == "aku" || lower == "gue" || lower == "sendiri" || lower == "pengirim" || lower == "user" || lower == "pengguna" {
-		return selfID, true, ""
-	}
-	if guard.UserPart(raw) == guard.UserPart(selfID) && guard.UserPart(raw) != "" {
-		return selfID, true, ""
-	}
-	if !isGroup {
-		return "", false, "Di chat pribadi data ekonomi hanya bisa untuk diri sendiri. Panggil tool ini lagi tanpa target."
-	}
-
-	targetIsPronoun := lower == "dia" || lower == "orang itu" || lower == "member itu" || lower == "user itu" || lower == "target" || lower == "nya"
-	numPart := guard.UserPart(raw)
-	if targetIsPronoun || numPart == "" {
-		// Nama bebas tidak bisa dipetakan dari daftar anggota (tidak ada
-		// nama tampilan), jadi hanya reply/mention pesan ini yang dipakai.
-		if trusted := b.economyAITrustedTarget(evt, info); trusted != "" {
-			id := b.resolveGroupMemberWallet(ctx, chat, trusted)
-			if id == "" {
-				id = walletIDFromJID(trusted)
-			}
-			return id, id == selfID, ""
-		}
-		return "", false, "Target tidak jelas. Minta pengguna men-tag atau me-reply pesan orang yang dimaksud, lalu panggil tool ini lagi."
-	}
-
-	// Nomor/@mention dari argumen: wajib anggota grup ini.
-	id := b.resolveGroupMemberWallet(ctx, chat, raw)
-	if id == "" {
-		return "", false, "Target bukan anggota grup ini atau tidak ditemukan. Minta pengguna men-tag atau me-reply pesan orang yang dimaksud, lalu panggil tool ini lagi."
-	}
-	return id, id == selfID, ""
-}
-
-// economyAITrustedTarget mengambil target dari reply, lalu mention pertama
-// yang bukan bot dan bukan pengirim, di pesan pengguna saat ini.
-func (b *bot) economyAITrustedTarget(evt *events.Message, info types.MessageInfo) string {
-	if evt == nil {
-		return ""
-	}
-	ci := contextInfo(evt.Message)
-	if ci == nil {
-		return ""
-	}
-	if p := strings.TrimSpace(ci.GetParticipant()); p != "" {
-		return p
-	}
-	selfPart := guard.UserPart(walletID(info))
-	botParts := map[string]bool{}
-	for _, p := range b.botUserParts() {
-		botParts[p] = true
-	}
-	for _, m := range ci.GetMentionedJID() {
-		u := guard.UserPart(m)
-		if u == "" || u == selfPart || botParts[u] {
-			continue
-		}
-		return m
-	}
-	return ""
-}
-
-// resolveGroupMemberWallet memetakan nomor/JID ke ID dompet bila merupakan
-// anggota grup; kosong bila tidak ditemukan atau info grup gagal dibaca.
-func (b *bot) resolveGroupMemberWallet(ctx context.Context, chat types.JID, raw string) string {
-	gctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	members, _, err := b.groupMembers(gctx, chat)
-	if err != nil {
-		return ""
-	}
-	m, ok := guard.FindMember(members, []string{guard.UserPart(raw)})
-	if !ok {
-		return ""
-	}
-	if m.PhoneNumber != "" {
-		return walletIDFromJID(m.PhoneNumber)
-	}
-	if m.JID != "" {
-		return walletIDFromJID(m.JID)
-	}
-	return ""
-}
-
-func stringArg(args map[string]any, key string) string {
-	if s, ok := args[key].(string); ok {
-		return s
-	}
-	return ""
-}
-
-func mutasiLimitArg(args map[string]any) int {
-	n := 0
-	switch v := args["jumlah"].(type) {
-	case float64:
-		n = int(v)
-	case int:
-		n = v
-	case int64:
-		n = int(v)
-	}
-	if n <= 0 {
-		return 10
-	}
-	if n > 20 {
-		return 20
-	}
-	return n
 }

@@ -45,6 +45,7 @@ func (b *bot) marketSeeds() commands.SeedFunc {
 func (b *bot) handlePasar(r *cmdRequest) error {
 	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
 	now := time.Now()
+	b.recordMarketSnapshot(now)
 	quotes := commands.MarketQuotes(now, b.marketSeeds())
 	id := walletID(info)
 	bal, _ := b.wallet.Wallet(id)
@@ -104,11 +105,11 @@ func (b *bot) handleBeli(r *cmdRequest) error {
 	}
 	fields := strings.Fields(args)
 	if len(fields) < 2 {
-		return b.replyText(ctx, chat, evt, "Pakai: .beli <ASH|VEIL|GOLD> <jumlah|all>")
+		return b.replyText(ctx, chat, evt, "Pakai: .beli <aset> <jumlah|all> (ASH, VEIL, GOLD, SILV, OIL, FOOD, GEM; cek .pasar)")
 	}
 	q, ok := commands.QuoteForAsset(fields[0], time.Now(), b.marketSeeds())
 	if !ok {
-		return b.replyText(ctx, chat, evt, "Aset tidak dikenal. Pilihan: ASH, VEIL, GOLD (cek .pasar).")
+		return b.replyText(ctx, chat, evt, "Aset tidak dikenal. Pilihan: ASH, VEIL, GOLD, SILV, OIL, FOOD, GEM (cek .pasar).")
 	}
 	id := walletID(info)
 	bal, err := b.wallet.Wallet(id)
@@ -150,11 +151,11 @@ func (b *bot) handleJual(r *cmdRequest) error {
 	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
 	fields := strings.Fields(args)
 	if len(fields) < 2 {
-		return b.replyText(ctx, chat, evt, "Pakai: .jual <ASH|VEIL|GOLD> <jumlah|all>")
+		return b.replyText(ctx, chat, evt, "Pakai: .jual <aset> <jumlah|all> (ASH, VEIL, GOLD, SILV, OIL, FOOD, GEM; cek .pasar)")
 	}
 	q, ok := commands.QuoteForAsset(fields[0], time.Now(), b.marketSeeds())
 	if !ok {
-		return b.replyText(ctx, chat, evt, "Aset tidak dikenal. Pilihan: ASH, VEIL, GOLD (cek .pasar).")
+		return b.replyText(ctx, chat, evt, "Aset tidak dikenal. Pilihan: ASH, VEIL, GOLD, SILV, OIL, FOOD, GEM (cek .pasar).")
 	}
 	sellPrice := q.SellPrice()
 	id := walletID(info)
