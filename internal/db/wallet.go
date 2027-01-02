@@ -26,7 +26,14 @@ type WalletStore interface {
 	AddCoins(userID string, amount int64) error
 	DebitCoins(userID string, amount int64) error
 	DailyClaim(userID, date string, base, bonus, maxBonusDays int64) (DailyResult, error)
-	TransferCoins(from, to string, amount int64) error
+	TransferCoins(from, to string, amount, tax int64) error
+	Ledger(userID string, limit int) ([]LedgerEntry, error)
+	AdjustPool(delta int64, source string) (int64, error)
+	WithdrawCoins(userID string, amount int64) (int64, error)
+	RecordTax(amount int64) error
+	Bank(userID string) (int64, error)
+	DepositBank(userID string, amount int64) (coins, bank int64, err error)
+	WithdrawBank(userID string, amount int64) (coins, bank int64, err error)
 	TopWallets(limit int) ([]Wallet, error)
 	WalletRank(userID string) (rank, total int, err error)
 	BotPool() (int64, error)
@@ -136,13 +143,15 @@ func (db *DB) DailyClaim(userID, date string, base, bonus, maxBonusDays int64) (
 }
 
 // TransferCoins memindahkan koin secara atomik; gagal kalau saldo kurang.
-func (db *DB) TransferCoins(from, to string, amount int64) error {
-	if amount <= 0 {
+// Bagian tax dari amount ditahan ke kas bot (pajak), penerima menerima sisanya.
+func (db *DB) TransferCoins(from, to string, amount, tax int64) error {
+	if amount <= 0 || tax < 0 || tax >= amount {
 		return ErrInvalidAmount
 	}
 	if from == to {
 		return errors.New("tidak bisa transfer ke diri sendiri")
 	}
+	received := amount - tax
 	tx, err := db.sql.Begin()
 	if err != nil {
 		return err
@@ -161,8 +170,24 @@ func (db *DB) TransferCoins(from, to string, amount int64) error {
 		return ErrInsufficient
 	}
 	if _, err := tx.Exec(`INSERT INTO wallets (user_id, coins, last_daily) VALUES (?, ?, '')
-		ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`, to, amount); err != nil {
+		ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`, to, received); err != nil {
 		return err
+	}
+	now := time.Now().UnixMilli()
+	if err := recordLedgerTx(tx, from, "transfer", -amount, now); err != nil {
+		return err
+	}
+	if err := recordLedgerTx(tx, to, "transfer_terima", received, now); err != nil {
+		return err
+	}
+	if tax > 0 {
+		if _, err := tx.Exec(`INSERT INTO bot_pool (id, coins) VALUES (1, ?)
+			ON CONFLICT(id) DO UPDATE SET coins = coins + excluded.coins`, tax); err != nil {
+			return err
+		}
+		if err := recordLedgerTx(tx, "", "pajak", tax, now); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

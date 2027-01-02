@@ -119,7 +119,15 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleSaldo,
 	},
 	{
-		Info:    commands.CommandInfo{Name: "daily", Category: "Ekonomi", Usage: ".daily", Help: "klaim koin harian (sekali sehari WIB); hadiah 75 koin + bonus streak 5 koin/hari sampai +30, reset kalau bolos.", Main: true},
+		Info:    commands.CommandInfo{Name: "mutasi", Aliases: []string{"transaksi"}, Category: "Ekonomi", Usage: ".mutasi [jumlah]", Help: "lihat mutasi koin kamu terakhir (default 10, maks 20).", Main: true},
+		Handler: (*bot).handleMutasi,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "bank", Aliases: []string{"tabungan", "nabung"}, Category: "Ekonomi", Usage: ".bank [setor|tarik <jumlah>]", Help: "tabungan koin yang aman dari rampok; setor/tarik dari dompet.", Main: true},
+		Handler: (*bot).handleBank,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "daily", Category: "Ekonomi", Usage: ".daily", Help: "klaim koin harian (sekali sehari WIB); hadiah + bonus streak harian, reset kalau bolos.", Main: true},
 		Handler: (*bot).handleDaily,
 	},
 	{
@@ -143,7 +151,7 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleBayar,
 	},
 	{
-		Info:    commands.CommandInfo{Name: "pinjaman", Aliases: []string{"kas", "kasbot", "cekpinjam"}, Category: "Ekonomi", Usage: ".pinjaman", Help: "lihat kas pinjaman bot dan status pinjaman aktifmu.", Main: true},
+		Info:    commands.CommandInfo{Name: "pinjaman", Aliases: []string{"kas", "cekpinjam"}, Category: "Ekonomi", Usage: ".pinjaman", Help: "lihat kas pinjaman bot dan status pinjaman aktifmu.", Main: true},
 		Handler: (*bot).handlePinjaman,
 	},
 	{
@@ -507,8 +515,20 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleCheckUser,
 	},
 	{
-		Info:    commands.CommandInfo{Name: "ekonomi", Aliases: []string{"economy"}, Category: "Owner", Usage: ".ekonomi", Help: "lihat uang beredar, koin dicetak/ditarik hari ini, dan sumber koin terbesar (khusus owner).", Main: true},
+		Info:    commands.CommandInfo{Name: "ekonomi", Aliases: []string{"economy"}, Category: "Owner", Usage: ".ekonomi [1|7|30]", Help: "lihat uang beredar, koin dicetak/ditarik, pajak, dan sumber koin terbesar pada rentang hari (khusus owner).", Main: true},
 		Handler: (*bot).handleEkonomi,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "kasbot", Category: "Owner", Usage: ".kasbot [tambah|kurangi <jumlah>]", Help: "lihat dan ubah kas bot (khusus owner).", Main: true},
+		Handler: (*bot).handleKasbot,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "tarikoin", Aliases: []string{"potongkoin"}, Category: "Owner", Usage: ".tarikoin @member 100", Help: "tarik koin dari dompet pengguna (khusus owner).", Main: true},
+		Handler: (*bot).handleTarikKoin,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "setekonomi", Category: "Owner", Usage: ".setekonomi [daily|bonus|batasgame|pajak <angka>|faucet on|off|reset]", Help: "lihat/ubah setelan ekonomi: hadiah daily, bonus streak, batas game gratis, pajak, saklar faucet (khusus owner).", Main: true},
+		Handler: (*bot).handleSetEkonomi,
 	},
 }
 

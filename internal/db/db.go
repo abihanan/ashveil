@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS wallets (
 	user_id TEXT PRIMARY KEY,
 	coins INTEGER NOT NULL DEFAULT 0,
+	bank INTEGER NOT NULL DEFAULT 0,
 	last_daily TEXT NOT NULL DEFAULT '',
 	daily_streak INTEGER NOT NULL DEFAULT 0
 );
@@ -162,6 +163,7 @@ CREATE TABLE IF NOT EXISTS economy_ledger (
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_economy_ledger_created ON economy_ledger(created_at);
+CREATE INDEX IF NOT EXISTS idx_economy_ledger_user ON economy_ledger(user_id, id DESC);
 CREATE TABLE IF NOT EXISTS game_reward_caps (
 	user_id TEXT NOT NULL,
 	date TEXT NOT NULL,
@@ -191,6 +193,7 @@ func Open(path string) (*DB, error) {
 		`ALTER TABLE loans ADD COLUMN last_reminded_at INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE loans ADD COLUMN chat_jid TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE wallets ADD COLUMN daily_streak INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE wallets ADD COLUMN bank INTEGER NOT NULL DEFAULT 0`,
 	} {
 		// Abaikan error jika kolom sudah ada pada database lama.
 		_, _ = d.Exec(stmt)

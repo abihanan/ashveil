@@ -61,28 +61,12 @@ func parseRedeemCreate(args string) (coins int64, maxUses int, ok bool) {
 }
 
 func (b *bot) handleAddCoins(r *cmdRequest) error {
-	ctx, evt, chat, args, isGroup := r.ctx, r.evt, r.chat, r.args, r.isGroup
+	ctx, evt, chat, isGroup := r.ctx, r.evt, r.chat, r.isGroup
 	if !b.requireOwner(r) {
 		return nil
 	}
 	const usage = "Pakai: .addkoin @member 100, reply pesan member dengan .addkoin 100, atau .addkoin 628xxxx 100"
-	ci := contextInfo(evt.Message)
-	fields := strings.Fields(args)
-	var targetRaw, amountStr string
-	if ci != nil && strings.TrimSpace(ci.GetParticipant()) != "" {
-		targetRaw = strings.TrimSpace(ci.GetParticipant())
-		if len(fields) > 0 {
-			amountStr = fields[len(fields)-1]
-		}
-	} else if ci != nil && len(ci.GetMentionedJID()) > 0 {
-		targetRaw = ci.GetMentionedJID()[0]
-		if len(fields) > 0 {
-			amountStr = fields[len(fields)-1]
-		}
-	} else if len(fields) >= 2 {
-		targetRaw = fields[0]
-		amountStr = fields[1]
-	}
+	targetRaw, amountStr := b.parseTargetAmount(r)
 	if targetRaw == "" || amountStr == "" {
 		return b.replyText(ctx, chat, evt, usage)
 	}
@@ -172,6 +156,9 @@ func (b *bot) handleRedeem(r *cmdRequest) error {
 		return b.replyText(ctx, chat, evt, "Pakai: .redeem <kode>")
 	}
 	id := walletID(info)
+	if b.faucetBlocked(id) {
+		return b.replyText(ctx, chat, evt, faucetOffText)
+	}
 	coins, err := b.redeemStore.RedeemCode(code, id, time.Now().UnixMilli())
 	if err != nil {
 		switch {

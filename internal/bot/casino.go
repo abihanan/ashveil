@@ -55,7 +55,7 @@ func (b *bot) replyBetResult(ctx context.Context, chat types.JID, evt *events.Me
 		b.recordBetStat(walletID(info), false)
 	}
 	if payout > 0 {
-		if coins, ok := b.creditPoolPayout(walletID(info), payout, "judi"); ok {
+		if coins, _, ok := b.creditPoolPayout(walletID(info), payout, "judi"); ok {
 			text += fmt.Sprintf("\n🪙 Saldo: %d koin", coins)
 		}
 	} else if coins, err := b.wallet.Wallet(walletID(info)); err == nil {

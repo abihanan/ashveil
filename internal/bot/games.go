@@ -250,7 +250,7 @@ func (b *bot) replyWerewolfOutcome(ctx context.Context, evt *events.Message, cha
 	text := out.Text
 	if out.OK && out.Finished && len(out.Winners) > 0 {
 		b.rewardWerewolf(out)
-		text += fmt.Sprintf("\n🪙 Masing-masing pemenang +%d koin (maks. %d koin/hari).", commands.GameReward, dailyFreeGameRewardCap)
+		text += fmt.Sprintf("\n🪙 Masing-masing pemenang +%d koin (maks. %d koin/hari).", commands.GameReward, b.ecoConfig().GameCap)
 	}
 	return b.replyText(ctx, chat, evt, text)
 }
@@ -284,7 +284,7 @@ func (b *bot) handleWerewolf(r *cmdRequest) error {
 			text := out.Text
 			if out.OK && out.Finished && len(out.Winners) > 0 {
 				b.rewardWerewolf(out)
-				text += fmt.Sprintf("\n🪙 Masing-masing pemenang +%d koin (maks. %d koin/hari).", commands.GameReward, dailyFreeGameRewardCap)
+				text += fmt.Sprintf("\n🪙 Masing-masing pemenang +%d koin (maks. %d koin/hari).", commands.GameReward, b.ecoConfig().GameCap)
 			}
 			if err := b.sendText(ctx, gj, text); err != nil {
 				return err

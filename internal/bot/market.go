@@ -185,7 +185,9 @@ func (b *bot) handleJual(r *cmdRequest) error {
 		units = n
 	}
 
-	proceeds, profit, newBal, err := b.market.SellAsset(id, q.Asset.Code, units, sellPrice)
+	gross := units * sellPrice
+	tax := commands.TaxAmount(gross, b.ecoConfig().Tax)
+	proceeds, profit, newBal, err := b.market.SellAsset(id, q.Asset.Code, units, sellPrice, tax)
 	if err != nil {
 		switch {
 		case errors.Is(err, db.ErrInsufficientAsset):
@@ -208,8 +210,12 @@ func (b *bot) handleJual(r *cmdRequest) error {
 			newBal = bal
 		}
 	}
+	taxNote := ""
+	if tax > 0 {
+		taxNote = fmt.Sprintf(" (termasuk pajak %d koin ke kas bot)", tax)
+	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf(
-		"💰 Berhasil jual %d %s @ %d koin = %d koin (%s%d).%s\n🪙 Saldo sekarang: %d koin",
-		units, q.Asset.Code, sellPrice, proceeds, sign, profit, note, newBal,
+		"💰 Berhasil jual %d %s @ %d koin = %d koin (%s%d).%s%s\n🪙 Saldo sekarang: %d koin",
+		units, q.Asset.Code, sellPrice, proceeds, sign, profit, taxNote, note, newBal,
 	))
 }

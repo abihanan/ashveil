@@ -19,7 +19,7 @@ type Holding struct {
 type MarketStore interface {
 	GetHoldings(userID string) ([]Holding, error)
 	BuyAsset(userID, asset string, units, totalCost int64) (int64, error)
-	SellAsset(userID, asset string, units, pricePerUnit int64) (proceeds, profit, newBalance int64, err error)
+	SellAsset(userID, asset string, units, pricePerUnit, tax int64) (proceeds, profit, newBalance int64, err error)
 	MarketSeed(asset string, bucket int64) (int64, error)
 }
 
@@ -110,8 +110,10 @@ func (db *DB) BuyAsset(userID, asset string, units, totalCost int64) (int64, err
 	return balance, nil
 }
 
-func (db *DB) SellAsset(userID, asset string, units, pricePerUnit int64) (proceeds, profit, newBalance int64, err error) {
-	if units <= 0 || pricePerUnit <= 0 {
+// SellAsset menjual aset; tax ditahan di kas bot sehingga kas hanya berkurang
+// sebesar yang diterima pengguna. proceeds dan profit adalah nilai bersih.
+func (db *DB) SellAsset(userID, asset string, units, pricePerUnit, tax int64) (proceeds, profit, newBalance int64, err error) {
+	if units <= 0 || pricePerUnit <= 0 || tax < 0 {
 		return 0, 0, 0, ErrInvalidAmount
 	}
 	tx, err := db.sql.Begin()
@@ -131,7 +133,11 @@ func (db *DB) SellAsset(userID, asset string, units, pricePerUnit int64) (procee
 	}
 
 	soldCost := costBasis * units / owned
-	proceeds = units * pricePerUnit
+	gross := units * pricePerUnit
+	if tax >= gross {
+		return 0, 0, 0, ErrInvalidAmount
+	}
+	proceeds = gross - tax
 	profit = proceeds - soldCost
 
 	res, err := tx.Exec(`UPDATE bot_pool SET coins = coins - ? WHERE id = 1 AND coins >= ?`, proceeds, proceeds)
@@ -161,8 +167,14 @@ func (db *DB) SellAsset(userID, asset string, units, pricePerUnit int64) (procee
 		ON CONFLICT(user_id) DO UPDATE SET coins = coins + excluded.coins`, userID, proceeds); err != nil {
 		return 0, 0, 0, err
 	}
-	if err := recordLedgerTx(tx, userID, "jual_aset", proceeds, time.Now().UnixMilli()); err != nil {
+	now := time.Now().UnixMilli()
+	if err := recordLedgerTx(tx, userID, "jual_aset", proceeds, now); err != nil {
 		return 0, 0, 0, err
+	}
+	if tax > 0 {
+		if err := recordLedgerTx(tx, "", "pajak", tax, now); err != nil {
+			return 0, 0, 0, err
+		}
 	}
 	if err := tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, userID).Scan(&newBalance); err != nil {
 		return 0, 0, 0, err

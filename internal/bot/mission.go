@@ -60,6 +60,9 @@ func (b *bot) handleMisi(r *cmdRequest) error {
 func (b *bot) handleClaimMisi(r *cmdRequest) error {
 	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
 	id := walletID(info)
+	if b.faucetBlocked(id) {
+		return b.replyText(ctx, chat, evt, faucetOffText)
+	}
 	date := commands.DateWIB(time.Now())
 	specs := map[string]db.MissionReward{}
 	for k, v := range commands.DailyMissionRewards() {

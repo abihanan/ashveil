@@ -31,7 +31,7 @@ func (b *bot) replyGroupKuisResult(ctx context.Context, chat types.JID, evt *eve
 		case ok && granted > 0:
 			res.Text += fmt.Sprintf("\n🪙 +%d koin (saldo: %d)", granted, coins)
 		case ok && granted == 0:
-			res.Text += fmt.Sprintf("\n🪙 Hadiah game gratis hari ini sudah mencapai batas %d koin.", dailyFreeGameRewardCap)
+			res.Text += fmt.Sprintf("\n🪙 Hadiah game gratis hari ini sudah mencapai batas %d koin.", b.ecoConfig().GameCap)
 		}
 		b.recordGameStat(res.WinnerID, true)
 	}

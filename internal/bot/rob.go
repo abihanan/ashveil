@@ -95,7 +95,7 @@ func (b *bot) handleRampok(r *cmdRequest) error {
 	b.markRobCooldown(attackerID, targetID, now)
 
 	if outcome.Success {
-		if err := b.wallet.TransferCoins(targetID, attackerID, outcome.Amount); err != nil {
+		if err := b.wallet.TransferCoins(targetID, attackerID, outcome.Amount, 0); err != nil {
 			return err
 		}
 		newBal, _ := b.wallet.Wallet(attackerID)
