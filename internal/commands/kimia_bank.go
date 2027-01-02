@@ -61,6 +61,48 @@ var kimiaConceptBank = []kimiaConceptEntry{
 	{"Unsur terbanyak di atmosfer Bumi adalah?", "Nitrogen", []string{"Oksigen", "Karbon dioksida", "Argon"}, DifficultySedang},
 	{"Logam cair pada suhu ruang adalah?", "Raksa", []string{"Besi", "Tembaga", "Emas"}, DifficultySedang},
 	{"Unsur penghantar listrik terbaik di rumah tangga umumnya adalah?", "Tembaga", []string{"Besi", "Aluminium murni", "Seng"}, DifficultySedang},
+	// Tambahan senyawa & tata nama.
+	{"Rumus kimia amonia adalah?", "NH3", []string{"NH4", "NO3", "N2H4"}, DifficultyMudah},
+	{"Rumus kimia metana (komponen utama gas alam) adalah?", "CH4", []string{"C2H6", "CH3OH", "CO"}, DifficultyMudah},
+	{"Rumus kimia asam cuka (asam asetat) adalah?", "CH3COOH", []string{"HCOOH", "C2H5OH", "H2CO3"}, DifficultySedang},
+	{"Nama senyawa Fe2O3 adalah?", "Besi(III) oksida", []string{"Besi(II) oksida", "Feri hidroksida", "Ferro sulfida"}, DifficultySulit},
+	{"Senyawa CaCO3 merupakan komponen utama?", "Batu kapur", []string{"Garam dapur", "Gula pasir", "Amonia"}, DifficultyMudah},
+	{"Rumus kimia etanol (alkohol) adalah?", "C2H5OH", []string{"CH3OH", "CH3COOH", "C6H6"}, DifficultySedang},
+	{"Rumus kimia ozon adalah?", "O3", []string{"O2", "O4", "H2O2"}, DifficultyMudah},
+	{"Rumus kimia hidrogen peroksida adalah?", "H2O2", []string{"H2O", "HO2", "OH-"}, DifficultyMudah},
+	// Struktur atom & tabel periodik.
+	{"Partikel subatom yang bermuatan negatif adalah?", "Elektron", []string{"Proton", "Neutron", "Positron"}, DifficultyMudah},
+	{"Partikel subatom yang tidak bermuatan (netral) adalah?", "Neutron", []string{"Proton", "Elektron", "Kation"}, DifficultyMudah},
+	{"Nomor atom suatu unsur menunjukkan jumlah?", "Proton", []string{"Neutron", "Nukleon", "Isotop"}, DifficultyMudah},
+	{"Atom-atom dengan nomor atom sama tetapi nomor massa berbeda disebut?", "Isotop", []string{"Isobar", "Isoton", "Isomer"}, DifficultySedang},
+	{"Golongan VIIA pada tabel periodik dikenal sebagai golongan?", "Halogen", []string{"Alkali", "Gas mulia", "Kalkogen"}, DifficultySedang},
+	{"Golongan IA (selain H) pada tabel periodik disebut logam?", "Alkali", []string{"Alkali tanah", "Transisi", "Lantanida"}, DifficultySedang},
+	{"Unsur dengan keelektronegatifan paling tinggi di tabel periodik adalah?", "Fluor", []string{"Oksigen", "Klor", "Neon"}, DifficultySulit},
+	{"Orbital s dapat menampung maksimal berapa elektron?", "2 elektron", []string{"6 elektron", "10 elektron", "14 elektron"}, DifficultySedang},
+	{"Orbital p dapat menampung maksimal berapa elektron?", "6 elektron", []string{"2 elektron", "10 elektron", "14 elektron"}, DifficultySedang},
+	{"Orbital d dapat menampung maksimal berapa elektron?", "10 elektron", []string{"6 elektron", "14 elektron", "8 elektron"}, DifficultySulit},
+	// Ikatan, bentuk molekul, & gaya antarmolekul.
+	{"Bentuk molekul CH4 menurut teori VSEPR adalah?", "Tetrahedral", []string{"Linear", "Trigonal planar", "Oktahedral"}, DifficultySulit},
+	{"Bentuk molekul CO2 adalah?", "Linear", []string{"Bengkok (V)", "Tetrahedral", "Piramida trigonal"}, DifficultySulit},
+	{"Gaya antarmolekul yang paling kuat di antara air (H2O) adalah?", "Ikatan hidrogen", []string{"Gaya London", "Dipol sesaat", "Ikatan logam"}, DifficultySedang},
+	{"Senyawa yang terbentuk dari unsur nonlogam dan nonlogam umumnya berikatan?", "Kovalen", []string{"Ionik", "Logam", "Elektrostatis"}, DifficultyMudah},
+	// Termokimia, laju reaksi, & kesetimbangan.
+	{"Reaksi kimia yang melepaskan kalor ke lingkungan disebut reaksi?", "Eksoterm", []string{"Endoterm", "Isoterm", "Adiabatik"}, DifficultyMudah},
+	{"Zat yang mempercepat laju reaksi tanpa ikut bereaksi secara permanen disebut?", "Katalis", []string{"Inhibitor", "Reaktan", "Solven"}, DifficultyMudah},
+	{"Katalis mempercepat reaksi dengan cara?", "Menurunkan energi aktivasi", []string{"Menaikkan entalpi", "Mengubah suhu", "Menambah massa produk"}, DifficultySulit},
+	{"Asas pergeseran kesetimbangan kimia dikemukakan oleh?", "Le Chatelier", []string{"Lavoisier", "Avogadro", "Dalton"}, DifficultySedang},
+	// Redoks & elektrokimia.
+	{"Dalam reaksi redoks, peristiwa pelepasan elektron disebut?", "Oksidasi", []string{"Reduksi", "Netralisasi", "Hidrolisis"}, DifficultySedang},
+	{"Dalam sel volta, elektroda tempat terjadinya reaksi reduksi adalah?", "Katoda", []string{"Anoda", "Jembatan garam", "Elektrolit"}, DifficultySulit},
+	{"Bilangan oksidasi unsur bebas (seperti Fe, O2, Cl2) adalah?", "0", []string{"+1", "-1", "+2"}, DifficultySedang},
+	{"Peristiwa perkaratan besi (Fe) merupakan contoh reaksi?", "Oksidasi", []string{"Polimerisasi", "Saponifikasi", "Sublimasi"}, DifficultyMudah},
+	// Larutan, koligatif, & kimia organik.
+	{"Larutan dengan pH = 7 pada suhu 25°C bersifat?", "Netral", []string{"Asam kuat", "Basa lemah", "Penyangga"}, DifficultyMudah},
+	{"Larutan yang dapat mempertahankan pH saat ditambah sedikit asam/basa disebut?", "Larutan penyangga (buffer)", []string{"Larutan jenuh", "Larutan elektrolit", "Koloid"}, DifficultySedang},
+	{"Hidrokarbon jenuh dengan ikatan tunggal seluruhnya disebut?", "Alkana", []string{"Alkena", "Alkuna", "Aromatik"}, DifficultySedang},
+	{"Gugus fungsi -OH merupakan ciri khas golongan senyawa?", "Alkohol", []string{"Aldehida", "Keton", "Ester"}, DifficultySedang},
+	{"Hukum kekekalan massa dalam reaksi kimia dikemukakan oleh?", "Antoine Lavoisier", []string{"John Dalton", "Niels Bohr", "Dmitri Mendeleev"}, DifficultySedang},
+	{"Tetapan Avogadro bernilai sekitar?", "6,02 x 10^23", []string{"3,14 x 10^23", "9,80 x 10^22", "1,60 x 10^19"}, DifficultySulit},
 }
 
 func kimiaShuffledOptions(rng *rand.Rand, answer string, wrong []string) ([]string, int) {

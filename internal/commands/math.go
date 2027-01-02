@@ -43,6 +43,11 @@ var mathKinds = []string{
 	mathKindKecepatan,
 	mathKindRataRata,
 	mathKindPecahan,
+	mathKindPangkat,
+	mathKindDeret,
+	mathKindPerbandingan,
+	mathKindFPBKPK,
+	mathKindSuhu,
 }
 
 // FormatMathNumber menampilkan angka jawaban tanpa nol berlebih dan tanpa
@@ -73,6 +78,9 @@ func ParseMathAnswer(text string) (float64, bool) {
 }
 
 func newMathProblem(rng *rand.Rand, diff Difficulty) mathProblem {
+	if rng.Intn(100) < 35 {
+		return pickMathBankProblem(rng, diff)
+	}
 	kind := mathKinds[rng.Intn(len(mathKinds))]
 	switch kind {
 	case mathKindAritmetika:
@@ -87,6 +95,16 @@ func newMathProblem(rng *rand.Rand, diff Difficulty) mathProblem {
 		return mathSpeed(rng, diff)
 	case mathKindRataRata:
 		return mathAverage(rng, diff)
+	case mathKindPangkat:
+		return mathPowerRoot(rng, diff)
+	case mathKindDeret:
+		return mathSequence(rng, diff)
+	case mathKindPerbandingan:
+		return mathRatio(rng, diff)
+	case mathKindFPBKPK:
+		return mathGCDLCM(rng, diff)
+	case mathKindSuhu:
+		return mathTemperature(rng, diff)
 	default:
 		return mathFraction(rng, diff)
 	}

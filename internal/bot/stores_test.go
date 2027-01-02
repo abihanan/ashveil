@@ -130,7 +130,7 @@ func (f *fakeWallet) WithdrawCoins(userID string, amount int64) (int64, error) {
 	f.coins[userID] -= amount
 	return f.coins[userID], nil
 }
-func (f *fakeWallet) RecordTax(amount int64) error    { return nil }
+func (f *fakeWallet) RecordTax(amount int64) error      { return nil }
 func (f *fakeWallet) Bank(userID string) (int64, error) { return 0, nil }
 func (f *fakeWallet) DepositBank(userID string, amount int64) (int64, int64, error) {
 	return f.coins[userID], 0, nil
@@ -138,7 +138,7 @@ func (f *fakeWallet) DepositBank(userID string, amount int64) (int64, int64, err
 func (f *fakeWallet) WithdrawBank(userID string, amount int64) (int64, int64, error) {
 	return f.coins[userID], 0, nil
 }
-func (f *fakeWallet) TopWallets(limit int) ([]db.Wallet, error)         { return nil, nil }
+func (f *fakeWallet) TopWallets(limit int) ([]db.Wallet, error) { return nil, nil }
 
 func (f *fakeWallet) WalletRank(userID string) (rank, total int, err error) { return 1, 1, nil }
 
@@ -155,6 +155,23 @@ func (f *fakeWallet) RobPenaltyToPool(attackerID string, penalty int64) (int64, 
 
 func (f *fakeWallet) MintCoins(userID string, amount int64, source string) error {
 	return f.AddCoins(userID, amount)
+}
+
+func (f *fakeWallet) ApplyWealthTax(userID, date string, threshold, percent int64) (int64, int64, error) {
+	if f.err != nil {
+		return 0, 0, f.err
+	}
+	bal := f.coins[userID]
+	if bal <= threshold {
+		return 0, bal, nil
+	}
+	tax := (bal - threshold) * percent / 100
+	if tax < 1 {
+		tax = 1
+	}
+	f.coins[userID] -= tax
+	f.pool += tax
+	return tax, f.coins[userID], nil
 }
 
 func (f *fakeWallet) StakeToPool(userID string, stake, maxPayout int64, source string) error {

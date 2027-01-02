@@ -44,7 +44,7 @@ func TestGroupSoloGameLocksAIForReplyFromOtherMember(t *testing.T) {
 	host := types.NewJID("628001111111", types.DefaultUserServer)
 	other := types.NewJID("628002111111", types.DefaultUserServer)
 
-	if err := b.processMessage(groupMessage(".tebakangka mudah", chat, host, "Host")); err != nil {
+	if err := b.processMessage(groupMessage(".tebakangka lobi mudah", chat, host, "Host")); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, ok := b.games.GroupLobbyPhase(chat.ToNonAD().String()); !ok {

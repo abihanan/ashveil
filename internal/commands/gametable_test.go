@@ -8,7 +8,7 @@ import (
 
 // expectedGames adalah semua game yang bisa dimulai lewat perintah .<nama>.
 var expectedGames = []string{
-	"asahotak", "caklontong", "family100", "hangman", "katla", "kuis", "kuiskimia", "kuismath",
+	"asahotak", "caklontong", "family100", "hangman", "katla", "kuis", "kuiscoding", "kuiskimia", "kuismath",
 	"siapakahaku", "susunkata", "tebak", "tebakangka", "tebakbendera", "tebakemoji",
 	"tebakgambar", "tebakkalimat", "tebakkabupaten", "tebakkata",
 	"tebaklagu", "tebaktebakan", "tekateki", "tictactoe",

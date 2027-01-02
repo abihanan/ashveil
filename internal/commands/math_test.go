@@ -126,3 +126,9 @@ func TestMathInvalidAnswerDoesNotDeleteState(t *testing.T) {
 		t.Error("state harus tetap ada setelah jawaban tidak valid")
 	}
 }
+
+func TestMathWordBankMin50(t *testing.T) {
+	if len(mathWordBank) < 50 {
+		t.Fatalf("len(mathWordBank) = %d, minimal 50 soal", len(mathWordBank))
+	}
+}

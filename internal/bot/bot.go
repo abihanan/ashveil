@@ -57,6 +57,7 @@ type bot struct {
 	priceHistory db.PriceHistoryStore
 	missions     db.MissionStore
 	shop         db.ShopStore
+	businesses   db.BusinessStore
 	suggestions  db.SuggestionStore
 	moderation   db.ModerationStore
 	ai           *ai.Client

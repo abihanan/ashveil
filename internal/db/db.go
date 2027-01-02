@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS wallets (
 	coins INTEGER NOT NULL DEFAULT 0,
 	bank INTEGER NOT NULL DEFAULT 0,
 	last_daily TEXT NOT NULL DEFAULT '',
-	daily_streak INTEGER NOT NULL DEFAULT 0
+	daily_streak INTEGER NOT NULL DEFAULT 0,
+	last_wealth_tax TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS user_stats (
 	user_id TEXT PRIMARY KEY,
@@ -201,6 +202,13 @@ CREATE TABLE IF NOT EXISTS finance_subs (
 	expires_at INTEGER NOT NULL,
 	updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS user_businesses (
+	user_id TEXT NOT NULL,
+	biz_code TEXT NOT NULL,
+	units INTEGER NOT NULL DEFAULT 1,
+	last_claimed_at INTEGER NOT NULL,
+	PRIMARY KEY (user_id, biz_code)
+);
 `
 
 func Open(path string) (*DB, error) {
@@ -219,6 +227,7 @@ func Open(path string) (*DB, error) {
 		`ALTER TABLE loans ADD COLUMN chat_jid TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE wallets ADD COLUMN daily_streak INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE wallets ADD COLUMN bank INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE wallets ADD COLUMN last_wealth_tax TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE group_settings ADD COLUMN value TEXT NOT NULL DEFAULT ''`,
 	} {
 		// Abaikan error jika kolom sudah ada pada database lama.

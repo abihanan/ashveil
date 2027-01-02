@@ -136,6 +136,15 @@ var gameTable = []Game{
 		},
 	},
 	gameFuncs{
+		key: "kuiscoding",
+		start: func(g *GameManager, key string, diff Difficulty, stake int64) GamePrompt {
+			return GamePrompt{Text: g.StartCodingDiff(key, diff, stake)}
+		},
+		answer: func(g *GameManager, key, text string) (string, bool, bool) {
+			return g.AnswerCodingText(key, text)
+		},
+	},
+	gameFuncs{
 		key: "tebakbendera",
 		start: func(g *GameManager, key string, diff Difficulty, stake int64) GamePrompt {
 			return GamePrompt{Text: g.StartTebakBenderaDiff(key, diff, stake)}
@@ -201,6 +210,10 @@ func (g *GameManager) Surrender(key string) (string, bool) {
 		reveal = "Jawabannya " + ans + "."
 	case *kimiaState:
 		reveal = "Jawabannya " + s.answerText + "."
+	case *codingState:
+		if s.answerIdx >= 0 && s.answerIdx < len(s.options) {
+			reveal = "Jawabannya " + string(rune('A'+s.answerIdx)) + ". " + s.options[s.answerIdx] + "."
+		}
 	case *tebakState:
 		reveal = fmt.Sprintf("Jawabannya %s.", s.answer)
 	case *katlaState:
@@ -266,6 +279,8 @@ func (g *GameManager) gameForLocked(key string, state gameState) (Game, bool) {
 		fallback = "kuismath"
 	case *kimiaState:
 		fallback = "kuiskimia"
+	case *codingState:
+		fallback = "kuiscoding"
 	case *tebakState:
 		fallback = "tebak"
 	case *katlaState:
@@ -325,6 +340,12 @@ func (g *GameManager) Answer(key, text string) (reply string, handled, done, won
 				return "", false, false, false
 			}
 		} else if len([]rune(text)) > 40 {
+			return "", false, false, false
+		} else if _, valid := kuisOptionIndex(typed.options, text); !valid {
+			return "", false, false, false
+		}
+	case *codingState:
+		if len([]rune(text)) > 40 {
 			return "", false, false, false
 		} else if _, valid := kuisOptionIndex(typed.options, text); !valid {
 			return "", false, false, false

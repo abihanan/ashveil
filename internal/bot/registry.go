@@ -144,6 +144,22 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleRedeem,
 	},
 	{
+		Info:    commands.CommandInfo{Name: "pajak", Aliases: []string{"tax", "pajakkaya"}, Category: "Ekonomi", Usage: ".pajak", Help: "cek aturan dan estimasi pajak kekayaan harian (koin > 100.000).", Main: true},
+		Handler: (*bot).handlePajak,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "usaha", Aliases: []string{"bisnis", "business"}, Category: "Ekonomi", Usage: ".usaha [beli <kode> | klaim]", Help: "buka usaha nyata (warung, kafe, laundry, sawit, properti) & panen hasil tiap jam.", Main: true},
+		Handler: (*bot).handleUsaha,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "beliusaha", Aliases: []string{"buybiz"}, Category: "Ekonomi", Usage: ".beliusaha <kode>", Help: "beli atau tambah unit usaha dari daftar .usaha."},
+		Handler: (*bot).handleBeliUsaha,
+	},
+	{
+		Info:    commands.CommandInfo{Name: "klaimusaha", Aliases: []string{"panen", "claimusaha"}, Category: "Ekonomi", Usage: ".klaimusaha", Help: "panen seluruh hasil usaha yang terkumpul."},
+		Handler: (*bot).handleClaimUsaha,
+	},
+	{
 		Info:    commands.CommandInfo{Name: "pinjam", Aliases: []string{"loan", "hutang"}, Category: "Ekonomi", Usage: ".pinjam <jumlah> [tenggat] | konfirmasi <kode> | batal", Help: "pinjam koin dari kas hasil judi bot dengan verifikasi 2 langkah (bunga 10%, tenggat 1j-7h).", Main: true},
 		Handler: (*bot).handlePinjam,
 	},
@@ -294,6 +310,10 @@ var commandRegistry = []cmdEntry{
 	{
 		Info:    commands.CommandInfo{Name: "kuiskimia", Aliases: []string{"kimia"}, Category: "Game", Usage: ".kuiskimia [mudah|sedang|sulit|jawaban]", Help: "kuis kimia campuran hitungan mol/konsentrasi/pH/STP dan pilihan ganda konsep unsur, rumus, konfigurasi, ikatan, asam-basa; di grup jadi lobi bersama.", Main: true},
 		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "kuiskimia") },
+	},
+	{
+		Info:    commands.CommandInfo{Name: "kuiscoding", Aliases: []string{"coding", "kuiscode", "devquiz", "ngoding"}, Category: "Game", Usage: ".kuiscoding [mudah|sedang|sulit|A-D]", Help: "kuis pemrograman (Go, Python, JS, SQL, Git, Big-O, arsitektur & debugging).", Main: true},
+		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "kuiscoding") },
 	},
 	{
 		Info:    commands.CommandInfo{Name: "tebakkabupaten", Category: "Game", Usage: ".tebakkabupaten [mudah|sedang|sulit|jawaban]", Help: "tebak kabupaten/kota dari gambar lambang/tempat; level mengatur kesempatan."},

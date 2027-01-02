@@ -67,32 +67,52 @@ func (b *bot) gameKey(ctx context.Context, evt *events.Message, chat types.JID, 
 	return historyKey(info), true, nil
 }
 
-// stripSoloFlag memisahkan kata kunci "solo" dari argumen perintah agar pemain
-// di grup bisa memilih bermain sendiri tanpa masuk lobi/meja bersama.
-func stripSoloFlag(args string) (string, bool) {
+// stripGroupFlag memisahkan kata kunci multiplayer ("lobi", "lobby", "meja",
+// "grup", "group", "multi", "mp") dari argumen perintah. Secara default,
+// semua game dan judi berjalan solo kecuali diminta atau ada lobi/meja aktif.
+func stripGroupFlag(args string) (string, bool) {
 	fields := strings.Fields(args)
 	if len(fields) == 0 {
 		return "", false
 	}
 	kept := make([]string, 0, len(fields))
-	solo := false
+	multi := false
 	for _, f := range fields {
-		if strings.EqualFold(f, "solo") {
-			solo = true
+		switch strings.ToLower(f) {
+		case "lobi", "lobby", "meja", "grup", "group", "multi", "mp", "bareng":
+			multi = true
 			continue
 		}
 		kept = append(kept, f)
 	}
-	if !solo {
+	if !multi {
 		return args, false
 	}
 	return strings.Join(kept, " "), true
 }
 
+func isLobbySubcommand(args string) bool {
+	fields := strings.Fields(strings.ToLower(strings.TrimSpace(args)))
+	if len(fields) == 0 {
+		return false
+	}
+	switch fields[0] {
+	case "join", "gabung", "start", "mulai", "keluar", "leave", "out", "status":
+		return true
+	}
+	return false
+}
+
 func (b *bot) handleSuit(r *cmdRequest) error {
-	cleanArgs, solo := stripSoloFlag(r.args)
-	if r.isGroup && !solo {
-		return b.handleSuitGroup(r)
+	cleanArgs, multi := stripGroupFlag(r.args)
+	if r.isGroup {
+		chatKey := r.chat.ToNonAD().String()
+		_, hasRoom := b.games.SuitGroupStatus(chatKey)
+		if multi || hasRoom || isLobbySubcommand(cleanArgs) {
+			rc := *r
+			rc.args = cleanArgs
+			return b.handleSuitGroup(&rc)
+		}
 	}
 	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, cleanArgs, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
@@ -142,12 +162,13 @@ var gameStartSpecs = map[string]gameStartSpec{
 	"siapakahaku":    {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
 	"susunkata":      {activeMsg: "Masih ada game berjalan. Kirim jawabanmu."},
 	"kuiskimia":      {activeMsg: "Masih ada kuis kimia berjalan. Kirim jawabanmu."},
+	"kuiscoding":     {activeMsg: "Masih ada kuis coding berjalan. Jawab dengan huruf A-D."},
 }
 
 // lobbyEligibleGames adalah game yang di grup dimainkan lewat lobi bersama;
 // di chat pribadi tetap solo.
 var lobbyEligibleGames = map[string]bool{
-	"tebak": true, "kuismath": true, "kuiskimia": true, "tebakangka": true,
+	"tebak": true, "kuismath": true, "kuiskimia": true, "kuiscoding": true, "tebakangka": true,
 	"katla": true, "hangman": true, "family100": true, "kuis": true,
 	"caklontong": true, "tebakemoji": true, "tebakbendera": true,
 	"tebakgambar": true, "tebakkata": true, "tebakkalimat": true,
@@ -183,11 +204,17 @@ func (b *bot) handleGame(r *cmdRequest, gameKey string) error {
 	if !registered {
 		return b.replyText(ctx, chat, evt, "Game tidak dikenal.")
 	}
-	cleanArgs, solo := stripSoloFlag(args)
-	args = strings.TrimSpace(cleanArgs)
-	if isGroup && lobbyEligibleGames[gameKey] && !solo && !b.games.Active(key) {
-		return b.handleGroupLobby(r, gameKey)
+	cleanArgs, multi := stripGroupFlag(args)
+	if isGroup && lobbyEligibleGames[gameKey] && !b.games.Active(key) {
+		chatKey := chat.ToNonAD().String()
+		_, lobbyGame, hasLobby := b.games.GroupLobbyPhase(chatKey)
+		if multi || (hasLobby && lobbyGame == gameKey) || isLobbySubcommand(cleanArgs) {
+			rc := *r
+			rc.args = cleanArgs
+			return b.handleGroupLobby(&rc, gameKey)
+		}
 	}
+	args = strings.TrimSpace(cleanArgs)
 	if b.games.Active(key) {
 		if commands.IsSurrenderText(args) {
 			reward := b.games.Reward(key)

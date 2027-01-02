@@ -27,6 +27,7 @@ func attachStore(b *bot, store *db.DB) {
 	b.priceHistory = store
 	b.missions = store
 	b.shop = store
+	b.businesses = store
 	b.suggestions = store
 	b.moderation = store
 	seeded, err := store.GetSetting("bot_pool_seeded")

@@ -64,10 +64,23 @@ func (b *bot) replyBetResult(ctx context.Context, chat types.JID, evt *events.Me
 	return b.replyText(ctx, chat, evt, text)
 }
 
+func (b *bot) wantsGroupCasino(r *cmdRequest, kind, cleanArgs string, multi bool) bool {
+	if !r.isGroup {
+		return false
+	}
+	if multi || isLobbySubcommand(cleanArgs) {
+		return true
+	}
+	existingKind, _, exists := b.games.CasinoTableStatus(r.chat.ToNonAD().String())
+	return exists && existingKind == kind
+}
+
 func (b *bot) handleSlot(r *cmdRequest) error {
-	cleanArgs, solo := stripSoloFlag(r.args)
-	if r.isGroup && !solo {
-		return b.handleCasinoTable(r, "slot")
+	cleanArgs, multi := stripGroupFlag(r.args)
+	if b.wantsGroupCasino(r, "slot", cleanArgs, multi) {
+		rc := *r
+		rc.args = cleanArgs
+		return b.handleCasinoTable(&rc, "slot")
 	}
 	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, cleanArgs, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
@@ -94,9 +107,11 @@ func (b *bot) handleSlot(r *cmdRequest) error {
 }
 
 func (b *bot) handleRoulette(r *cmdRequest) error {
-	cleanArgs, solo := stripSoloFlag(r.args)
-	if r.isGroup && !solo {
-		return b.handleCasinoTable(r, "roulette")
+	cleanArgs, multi := stripGroupFlag(r.args)
+	if b.wantsGroupCasino(r, "roulette", cleanArgs, multi) {
+		rc := *r
+		rc.args = cleanArgs
+		return b.handleCasinoTable(&rc, "roulette")
 	}
 	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, cleanArgs, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
@@ -133,9 +148,11 @@ func (b *bot) handleRoulette(r *cmdRequest) error {
 }
 
 func (b *bot) handleDadu(r *cmdRequest) error {
-	cleanArgs, solo := stripSoloFlag(r.args)
-	if r.isGroup && !solo {
-		return b.handleCasinoTable(r, "dadu")
+	cleanArgs, multi := stripGroupFlag(r.args)
+	if b.wantsGroupCasino(r, "dadu", cleanArgs, multi) {
+		rc := *r
+		rc.args = cleanArgs
+		return b.handleCasinoTable(&rc, "dadu")
 	}
 	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, cleanArgs, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
@@ -172,9 +189,11 @@ func (b *bot) handleDadu(r *cmdRequest) error {
 }
 
 func (b *bot) handleKoin(r *cmdRequest) error {
-	cleanArgs, solo := stripSoloFlag(r.args)
-	if r.isGroup && !solo {
-		return b.handleCasinoTable(r, "koin")
+	cleanArgs, multi := stripGroupFlag(r.args)
+	if b.wantsGroupCasino(r, "koin", cleanArgs, multi) {
+		rc := *r
+		rc.args = cleanArgs
+		return b.handleCasinoTable(&rc, "koin")
 	}
 	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, cleanArgs, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
@@ -305,9 +324,12 @@ func (b *bot) handleBlackjack(r *cmdRequest) error {
 	if !ok {
 		return err
 	}
-	cleanArgs, solo := stripSoloFlag(args)
-	if isGroup && !solo && !b.games.Active(key) {
-		return b.handleGroupBlackjack(&cmdRequest{ctx: ctx, evt: evt, chat: chat, args: args, info: info, isGroup: isGroup})
+	cleanArgs, multi := stripGroupFlag(args)
+	if isGroup && !b.games.Active(key) {
+		_, hasTable := b.games.BlackjackTableStatus(chat.ToNonAD().String())
+		if multi || hasTable || isLobbySubcommand(cleanArgs) {
+			return b.handleGroupBlackjack(&cmdRequest{ctx: ctx, evt: evt, chat: chat, args: cleanArgs, info: info, isGroup: isGroup})
+		}
 	}
 	args = strings.TrimSpace(cleanArgs)
 	switch strings.ToLower(args) {

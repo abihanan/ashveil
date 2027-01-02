@@ -44,6 +44,7 @@ type WalletStore interface {
 	CreditFromPool(userID string, amount int64, source string) (int64, error)
 	ClaimFreeGameReward(userID, date string, amount, cap int64) (int64, error)
 	EconomyStats(dayStartMs, dayEndMs int64) (EconomyStats, error)
+	ApplyWealthTax(userID, date string, threshold, percent int64) (taxed, newBalance int64, err error)
 }
 
 func (db *DB) Wallet(userID string) (int64, error) {
@@ -281,4 +282,52 @@ func (db *DB) WalletRank(userID string) (rank, total int, err error) {
 		return 0, 0, err
 	}
 	return higher + 1, total, nil
+}
+
+// ApplyWealthTax memotong pajak kekayaan harian (sekali per tanggal WIB)
+// sebesar percent% dari kelebihan saldo di atas threshold dan memasukkannya ke kas bot.
+func (db *DB) ApplyWealthTax(userID, date string, threshold, percent int64) (taxed, newBalance int64, err error) {
+	if threshold <= 0 || percent <= 0 {
+		return 0, 0, ErrInvalidAmount
+	}
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback()
+
+	var coins int64
+	var lastTax string
+	err = tx.QueryRow(`SELECT coins, last_wealth_tax FROM wallets WHERE user_id = ?`, userID).Scan(&coins, &lastTax)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, nil
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	if coins <= threshold || lastTax == date {
+		return 0, coins, nil
+	}
+
+	excess := coins - threshold
+	taxed = excess * percent / 100
+	if taxed < 1 {
+		taxed = 1
+	}
+	newBalance = coins - taxed
+
+	if _, err := tx.Exec(`UPDATE wallets SET coins = ?, last_wealth_tax = ? WHERE user_id = ?`, newBalance, date, userID); err != nil {
+		return 0, 0, err
+	}
+	if _, err := tx.Exec(`INSERT INTO bot_pool (id, coins) VALUES (1, ?)
+		ON CONFLICT(id) DO UPDATE SET coins = coins + excluded.coins`, taxed); err != nil {
+		return 0, 0, err
+	}
+	if err := recordLedgerTx(tx, userID, "pajak_kaya", -taxed, time.Now().UnixMilli()); err != nil {
+		return 0, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, err
+	}
+	return taxed, newBalance, nil
 }

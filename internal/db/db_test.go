@@ -623,6 +623,54 @@ func TestOverdueLoanPenaltyCollectAndReminder(t *testing.T) {
 	}
 }
 
+func TestWealthTax(t *testing.T) {
+	d := openTest(t)
+	_ = d.AddCoins("u1", 90_000)
+	taxed, bal, err := d.ApplyWealthTax("u1", "2027-01-02", 100_000, 5)
+	if err != nil || taxed != 0 || bal != 90_000 {
+		t.Fatalf("di bawah threshold = taxed=%d bal=%d err=%v", taxed, bal, err)
+	}
+
+	_ = d.AddCoins("u1", 30_000) // total 120.000 -> kelebihan 20.000 -> 5% = 1.000
+	taxed, bal, err = d.ApplyWealthTax("u1", "2027-01-02", 100_000, 5)
+	if err != nil || taxed != 1_000 || bal != 119_000 {
+		t.Fatalf("kena pajak = taxed=%d bal=%d err=%v", taxed, bal, err)
+	}
+	// Hari yang sama tidak dipotong lagi
+	taxed, bal, err = d.ApplyWealthTax("u1", "2027-01-02", 100_000, 5)
+	if err != nil || taxed != 0 || bal != 119_000 {
+		t.Fatalf("hari sama = taxed=%d bal=%d err=%v", taxed, bal, err)
+	}
+	// Hari berikutnya dipotong lagi: (119.000 - 100.000) * 5% = 950
+	taxed, bal, err = d.ApplyWealthTax("u1", "2027-01-03", 100_000, 5)
+	if err != nil || taxed != 950 || bal != 118_050 {
+		t.Fatalf("hari berikut = taxed=%d bal=%d err=%v", taxed, bal, err)
+	}
+}
+
+func TestBusinessDB(t *testing.T) {
+	d := openTest(t)
+	_ = d.AddCoins("u1", 5000)
+
+	units, bal, err := d.BuyBusiness("u1", "warung", 1000, 2, 1000)
+	if err != nil || units != 1 || bal != 4000 {
+		t.Fatalf("BuyBusiness 1 = units=%d bal=%d err=%v", units, bal, err)
+	}
+	units, bal, err = d.BuyBusiness("u1", "warung", 1000, 2, 2000)
+	if err != nil || units != 2 || bal != 3000 {
+		t.Fatalf("BuyBusiness 2 = units=%d bal=%d err=%v", units, bal, err)
+	}
+	if _, _, err := d.BuyBusiness("u1", "warung", 1000, 2, 3000); !errors.Is(err, ErrBusinessMaxed) {
+		t.Errorf("BuyBusiness over max = %v", err)
+	}
+
+	// Lewat 3 jam -> 2 unit * 25/jam * 3 jam = 150 koin
+	earned, bal, details, err := d.ClaimBusinesses("u1", 1000+3*3600*1000, map[string]int64{"warung": 25}, 24)
+	if err != nil || earned != 150 || bal != 3150 || len(details) != 1 {
+		t.Fatalf("ClaimBusinesses = earned=%d bal=%d details=%+v err=%v", earned, bal, details, err)
+	}
+}
+
 func TestEconomyPoolAndLedger(t *testing.T) {
 	d := openTest(t)
 	_ = d.MintCoins("u1", 100, "addkoin")

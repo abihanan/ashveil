@@ -22,6 +22,8 @@ const (
 	dailyStreakBonus       int64 = 5
 	dailyStreakMaxBonusDay int64 = 6 // hari ke-7 dst. dapat bonus penuh +30
 	dailyFreeGameRewardCap int64 = 50
+	wealthTaxThreshold     int64 = 100_000
+	wealthTaxPercent       int64 = 5
 )
 
 // ecoConfig adalah setelan ekonomi yang bisa diubah owner lewat .setekonomi;
@@ -72,13 +74,53 @@ func (b *bot) faucetBlocked(userID string) bool {
 
 const faucetOffText = "Faucet koin (daily, misi, hadiah game gratis, redeem) sedang dimatikan owner."
 
+func (b *bot) applyWealthTaxNotice(userID string) (int64, string) {
+	if b.wallet == nil {
+		return 0, ""
+	}
+	taxed, bal, err := b.wallet.ApplyWealthTax(userID, commands.DateWIB(time.Now()), wealthTaxThreshold, wealthTaxPercent)
+	if err != nil || taxed <= 0 {
+		return 0, ""
+	}
+	return bal, fmt.Sprintf("\n🏛️ Pajak kekayaan (>100k, %d%%): -%d koin (masuk kas bot)", wealthTaxPercent, taxed)
+}
+
 func (b *bot) handleSaldo(r *cmdRequest) error {
 	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
-	coins, err := b.wallet.Wallet(walletID(info))
+	id := walletID(info)
+	coins, err := b.wallet.Wallet(id)
 	if err != nil {
 		return err
 	}
-	return b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo koin kamu: %d", coins))
+	newBal, taxNote := b.applyWealthTaxNotice(id)
+	if taxNote != "" {
+		coins = newBal
+	}
+	return b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo koin kamu: %d%s", coins, taxNote))
+}
+
+func (b *bot) handlePajak(r *cmdRequest) error {
+	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
+	id := walletID(info)
+	coins, err := b.wallet.Wallet(id)
+	if err != nil {
+		return err
+	}
+	newBal, taxNote := b.applyWealthTaxNotice(id)
+	if taxNote != "" {
+		coins = newBal
+	}
+	est := int64(0)
+	if coins > wealthTaxThreshold {
+		est = (coins - wealthTaxThreshold) * wealthTaxPercent / 100
+		if est < 1 {
+			est = 1
+		}
+	}
+	return b.replyText(ctx, chat, evt, fmt.Sprintf(
+		"🏛️ *Pajak Kekayaan*\n• Batas bebas pajak: %d koin\n• Tarif: %d%% per hari (WIB) dari kelebihan di atas %d koin\n• Saldo kamu: %d koin\n• Estimasi pajak harian saat ini: %d koin%s",
+		wealthTaxThreshold, wealthTaxPercent, wealthTaxThreshold, coins, est, taxNote,
+	))
 }
 
 func (b *bot) handleDaily(r *cmdRequest) error {
@@ -110,6 +152,10 @@ func (b *bot) handleDaily(r *cmdRequest) error {
 	}
 	if res.Reset {
 		streakLine += "\nStreak sebelumnya terputus, mulai dari 1 lagi."
+	}
+	if taxedBal, taxNote := b.applyWealthTaxNotice(walletID(info)); taxNote != "" {
+		res.Coins = taxedBal
+		note += taxNote
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf("Daily +%d koin!%s\n%s\nSaldo sekarang: %d koin", res.Reward, note, streakLine, res.Coins))
 }
