@@ -19,7 +19,7 @@ func NormalizeSaweriaURL(raw string) (string, error) {
 	if strings.Contains(s, ":") && !strings.Contains(s, "://") {
 		return "", ErrInvalidSaweriaURL
 	}
-	if !strings.Contains(s, "://") && !strings.Contains(s, "/") && !strings.Contains(s, ".") {
+	if !strings.Contains(s, "://") && !strings.ContainsAny(s, ":/\\.") {
 		return "https://saweria.co/" + s, nil
 	}
 	if !strings.Contains(s, "://") {

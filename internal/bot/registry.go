@@ -19,6 +19,7 @@ type cmdRequest struct {
 	info    types.MessageInfo
 	isGroup bool
 	cmd     string // token perintah yang diketik, mis. "otime" atau "ping"
+	mode    string // mode isi grup yang aktif saat perintah dijalankan
 }
 
 // cmdEntry adalah satu baris registry perintah: metadata menu/help dan handler-nya.
@@ -415,6 +416,10 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleGroupSettings,
 	},
 	{
+		Info:    commands.CommandInfo{Name: "setmode", Category: "Admin Grup", Usage: ".setmode [nama]", Help: "lihat atau ganti mode isi grup ini (admin grup/owner).", Main: true},
+		Handler: (*bot).handleSetMode,
+	},
+	{
 		Info:    commands.CommandInfo{Name: "listonline", Aliases: []string{"lon", "liston"}, Category: "Admin Grup", Usage: ".listonline", Help: "lihat member yang sedang online (admin grup)."},
 		Handler: (*bot).handleListOnline,
 	},
@@ -566,6 +571,7 @@ func init() {
 		}
 		commandInfoList = append(commandInfoList, e.Info)
 	}
+	initModes()
 }
 
 // commandInfos mengembalikan metadata menu/help dari registry.
@@ -578,7 +584,7 @@ func (b *bot) handlePing(r *cmdRequest) error {
 }
 
 func (b *bot) handleMenu(r *cmdRequest) error {
-	return b.replyText(r.ctx, r.chat, r.evt, b.menuText(r.args))
+	return b.replyText(r.ctx, r.chat, r.evt, b.menuTextFor(r.mode, r.args))
 }
 
 func (b *bot) handleReset(r *cmdRequest) error {

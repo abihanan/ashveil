@@ -58,3 +58,24 @@ func TestRoleLabels(t *testing.T) {
 		t.Error("bantuan peran harus beda")
 	}
 }
+
+func TestStripSoloFlag(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+		solo bool
+	}{
+		{"", "", false},
+		{"50 merah", "50 merah", false},
+		{"solo", "", true},
+		{"SOLO 50", "50", true},
+		{"50 solo merah", "50 merah", true},
+		{"sulit solo", "sulit", true},
+	}
+	for _, tc := range cases {
+		got, solo := stripSoloFlag(tc.in)
+		if got != tc.want || solo != tc.solo {
+			t.Errorf("stripSoloFlag(%q) = (%q, %v), mau (%q, %v)", tc.in, got, solo, tc.want, tc.solo)
+		}
+	}
+}

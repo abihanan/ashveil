@@ -67,11 +67,34 @@ func (b *bot) gameKey(ctx context.Context, evt *events.Message, chat types.JID, 
 	return historyKey(info), true, nil
 }
 
+// stripSoloFlag memisahkan kata kunci "solo" dari argumen perintah agar pemain
+// di grup bisa memilih bermain sendiri tanpa masuk lobi/meja bersama.
+func stripSoloFlag(args string) (string, bool) {
+	fields := strings.Fields(args)
+	if len(fields) == 0 {
+		return "", false
+	}
+	kept := make([]string, 0, len(fields))
+	solo := false
+	for _, f := range fields {
+		if strings.EqualFold(f, "solo") {
+			solo = true
+			continue
+		}
+		kept = append(kept, f)
+	}
+	if !solo {
+		return args, false
+	}
+	return strings.Join(kept, " "), true
+}
+
 func (b *bot) handleSuit(r *cmdRequest) error {
-	if r.isGroup {
+	cleanArgs, solo := stripSoloFlag(r.args)
+	if r.isGroup && !solo {
 		return b.handleSuitGroup(r)
 	}
-	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, cleanArgs, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
 	}
@@ -160,10 +183,11 @@ func (b *bot) handleGame(r *cmdRequest, gameKey string) error {
 	if !registered {
 		return b.replyText(ctx, chat, evt, "Game tidak dikenal.")
 	}
-	if isGroup && lobbyEligibleGames[gameKey] {
+	cleanArgs, solo := stripSoloFlag(args)
+	args = strings.TrimSpace(cleanArgs)
+	if isGroup && lobbyEligibleGames[gameKey] && !solo && !b.games.Active(key) {
 		return b.handleGroupLobby(r, gameKey)
 	}
-	args = strings.TrimSpace(args)
 	if b.games.Active(key) {
 		if commands.IsSurrenderText(args) {
 			reward := b.games.Reward(key)

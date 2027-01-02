@@ -177,6 +177,13 @@ type Tool struct {
 	Run         func(ctx context.Context, args map[string]any) string
 }
 
+// MenuOverride menggantikan menu global untuk satu permintaan AI, misalnya
+// menu khusus mode grup. Field kosong memakai konfigurasi global.
+type MenuOverride struct {
+	Menu        string // teks daftar perintah untuk tool lihat_menu
+	MenuSummary string // ringkasan menu yang ikut di prompt
+}
+
 // Configure menerapkan seluruh konfigurasi AI dalam satu kali kunci.
 func (c *Client) Configure(cfg Config) {
 	cleanNames := make([]string, 0, len(cfg.Names))
@@ -215,15 +222,19 @@ func (c *Client) Configure(cfg Config) {
 	c.mu.Unlock()
 }
 
-func (c *Client) menuSummaryContext() string {
-	c.mu.Lock()
-	summary := c.menuSummary
-	c.mu.Unlock()
+func menuSummaryContextFor(summary string) string {
 	if strings.TrimSpace(summary) == "" {
 		return ""
 	}
 	return "\n\nRingkasan perintah bot (pakai ini agar paham menu bot; kalau pengguna minta daftar lengkap atau cara pakai perintah tertentu, panggil tool lihat_menu):\n" +
 		truncate(summary, 3000)
+}
+
+func (c *Client) menuSummaryContext() string {
+	c.mu.Lock()
+	summary := c.menuSummary
+	c.mu.Unlock()
+	return menuSummaryContextFor(summary)
 }
 
 // activeAIName memilih nama yang dipakai: nama yang dipanggil kalau ada,
@@ -300,7 +311,13 @@ func (c *Client) dataContext() string {
 }
 
 func (c *Client) systemWithDataFor(called string) string {
-	base := c.systemPromptFor(called) + c.menuSummaryContext()
+	return c.systemWithDataForSummary(called, c.menuSummaryContext())
+}
+
+// systemWithDataForSummary memakai konteks ringkasan menu yang sudah jadi,
+// supaya menu per permintaan tidak menimpa konfigurasi global.
+func (c *Client) systemWithDataForSummary(called, summaryContext string) string {
+	base := c.systemPromptFor(called) + summaryContext
 	data := c.dataContext()
 	if data == "" {
 		return base
@@ -410,6 +427,14 @@ func truncate(text string, max int) string {
 func (c *Client) tools() []tool {
 	c.mu.Lock()
 	menu := c.menu
+	c.mu.Unlock()
+	return c.toolsForMenu(menu)
+}
+
+// toolsForMenu menyusun tool bawaan untuk menu tertentu; menu kosong berarti
+// tool lihat_menu tidak ditawarkan.
+func (c *Client) toolsForMenu(menu string) []tool {
+	c.mu.Lock()
 	hasSearch := c.searcher != nil
 	hasReader := c.reader != nil
 	c.mu.Unlock()
@@ -460,13 +485,14 @@ func (c *Client) tools() []tool {
 	return []tool{{FunctionDeclarations: decls}}
 }
 
-// toolsWith menggabungkan deklarasi tool bawaan dengan tool per-permintaan.
-func (c *Client) toolsWith(extra []Tool) []tool {
+// toolsWith menggabungkan deklarasi tool bawaan untuk menu tertentu dengan
+// tool per-permintaan.
+func (c *Client) toolsWith(extra []Tool, menu string) []tool {
 	if len(extra) == 0 {
-		return c.tools()
+		return c.toolsForMenu(menu)
 	}
 	var decls []functionDeclaration
-	if base := c.tools(); len(base) > 0 {
+	if base := c.toolsForMenu(menu); len(base) > 0 {
 		decls = append(decls, base[0].FunctionDeclarations...)
 	}
 	for _, t := range extra {
@@ -816,16 +842,22 @@ func (c *Client) AskWithProfile(ctx context.Context, key, text, quotedText, prof
 // AskWithProfileAs seperti AskWithProfile, ditambah nama AI yang dipanggil
 // supaya kepribadian khusus nama itu yang dipakai.
 func (c *Client) AskWithProfileAs(ctx context.Context, key, text, quotedText, profile, calledName string) (string, error) {
-	return c.askWithTools(ctx, key, text, quotedText, profile, calledName, nil)
+	return c.askWithTools(ctx, key, text, quotedText, profile, calledName, nil, nil)
 }
 
 // AskWithProfileAsTools sama seperti AskWithProfileAs, ditambah tool
 // per-permintaan yang hanya berlaku untuk panggilan ini.
 func (c *Client) AskWithProfileAsTools(ctx context.Context, key, text, quotedText, profile, calledName string, extra []Tool) (string, error) {
-	return c.askWithTools(ctx, key, text, quotedText, profile, calledName, extra)
+	return c.askWithTools(ctx, key, text, quotedText, profile, calledName, extra, nil)
 }
 
-func (c *Client) askWithTools(ctx context.Context, key, text, quotedText, profile, calledName string, extra []Tool) (string, error) {
+// AskWithProfileAsToolsMenu sama seperti AskWithProfileAsTools, ditambah menu
+// dan ringkasan menu khusus permintaan ini (mis. menu mode grup).
+func (c *Client) AskWithProfileAsToolsMenu(ctx context.Context, key, text, quotedText, profile, calledName string, extra []Tool, menuOverride *MenuOverride) (string, error) {
+	return c.askWithTools(ctx, key, text, quotedText, profile, calledName, extra, menuOverride)
+}
+
+func (c *Client) askWithTools(ctx context.Context, key, text, quotedText, profile, calledName string, extra []Tool, menuOverride *MenuOverride) (string, error) {
 	prompt := truncate(text, 4000)
 	if strings.TrimSpace(quotedText) != "" {
 		prompt = "Pesan bot yang di-reply pengguna (konteks):\n\"\"\"" + truncate(quotedText, 1000) +
@@ -850,14 +882,21 @@ func (c *Client) askWithTools(ctx context.Context, key, text, quotedText, profil
 	c.mu.Lock()
 	menu := c.menu
 	c.mu.Unlock()
-	baseSystem := withUserProfile(c.systemWithDataFor(calledName), profile)
+	summaryContext := c.menuSummaryContext()
+	if menuOverride != nil {
+		if strings.TrimSpace(menuOverride.Menu) != "" {
+			menu = menuOverride.Menu
+		}
+		summaryContext = menuSummaryContextFor(menuOverride.MenuSummary)
+	}
+	baseSystem := withUserProfile(c.systemWithDataForSummary(calledName, summaryContext), profile)
 	system := baseSystem
 	for _, t := range extra {
 		if rule := strings.TrimSpace(t.PromptRule); rule != "" {
 			system += "\n" + rule
 		}
 	}
-	tools := c.toolsWith(extra)
+	tools := c.toolsWith(extra, menu)
 	useTools := len(tools) > 0
 
 	res, err := c.generate(ctx, system, contents, tools)
@@ -949,13 +988,23 @@ func (c *Client) AskImage(ctx context.Context, question string, img []byte, mime
 }
 
 func (c *Client) AskImageWithProfile(ctx context.Context, question string, img []byte, mime, profile string) (string, error) {
+	return c.AskImageWithProfileMenu(ctx, question, img, mime, profile, nil)
+}
+
+// AskImageWithProfileMenu seperti AskImageWithProfile, dengan menu khusus
+// permintaan ini.
+func (c *Client) AskImageWithProfileMenu(ctx context.Context, question string, img []byte, mime, profile string, menuOverride *MenuOverride) (string, error) {
 	if len(img) == 0 {
 		return "", ErrImageEmpty
 	}
 	if len(img) > MaxImageBytes {
 		return "", ErrImageTooLarge
 	}
-	res, err := c.generate(ctx, withUserProfile(c.systemWithData(), profile), []content{{Role: "user", Parts: []part{
+	system := c.systemWithData()
+	if menuOverride != nil {
+		system = c.systemWithDataForSummary("", menuSummaryContextFor(menuOverride.MenuSummary))
+	}
+	res, err := c.generate(ctx, withUserProfile(system, profile), []content{{Role: "user", Parts: []part{
 		{Text: truncate(question, 1000)},
 		{InlineData: &inlineData{MimeType: mime, Data: base64.StdEncoding.EncodeToString(img)}},
 	}}}, nil)
@@ -971,8 +1020,17 @@ func (c *Client) AskImageWithProfile(ctx context.Context, question string, img [
 
 // Summarize meringkas teks tanpa menyimpan riwayat percakapan.
 func (c *Client) Summarize(ctx context.Context, text string) (string, error) {
+	return c.SummarizeWithMenu(ctx, text, nil)
+}
+
+// SummarizeWithMenu seperti Summarize, dengan menu khusus permintaan ini.
+func (c *Client) SummarizeWithMenu(ctx context.Context, text string, menuOverride *MenuOverride) (string, error) {
 	prompt := "Ringkas teks berikut dengan singkat dan jelas dalam Bahasa Indonesia, pertahankan poin penting:\n\n" + truncate(text, 8000)
-	res, err := c.generate(ctx, c.systemWithData(), []content{{Role: "user", Parts: []part{{Text: prompt}}}}, nil)
+	system := c.systemWithData()
+	if menuOverride != nil {
+		system = c.systemWithDataForSummary("", menuSummaryContextFor(menuOverride.MenuSummary))
+	}
+	res, err := c.generate(ctx, system, []content{{Role: "user", Parts: []part{{Text: prompt}}}}, nil)
 	if err != nil {
 		return "", err
 	}

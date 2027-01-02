@@ -24,7 +24,7 @@ func (b *bot) handleRingkas(r *cmdRequest) error {
 	}
 	sctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	answer, err := b.ai.Summarize(sctx, text)
+	answer, err := b.ai.SummarizeWithMenu(sctx, text, b.aiMenuFor(r.mode))
 	if err != nil {
 		return err
 	}

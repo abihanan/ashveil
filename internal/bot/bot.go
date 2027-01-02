@@ -121,9 +121,9 @@ func (b *bot) takeRestart() bool {
 	return b.restartRequested
 }
 
-// menuText merender menu dengan informasi versi build.
+// menuText merender menu universal dengan informasi versi build.
 func (b *bot) menuText(args ...string) string {
-	return commands.MenuTextVersion(commandInfos(), buildVersion(), args...)
+	return b.menuTextFor(modeUniversal, args...)
 }
 
 // refreshAIClient menyusun ulang konfigurasi AI dari setting terbaru dan
@@ -606,7 +606,8 @@ func (b *bot) processMessage(evt *events.Message) error {
 	logx.Infof("AI chat: chat=%s %s nama=%q", chatKind(isGroup, chat), senderInfo(info), calledName)
 	actx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	answer, err := b.ai.AskWithProfileAsTools(actx, historyKey(info), clean, quotedText(ci), b.aiSettings.profileFor(walletID(info)), calledName, b.aiTools(chat, isGroup, evt, info))
+	mode := b.groupMode(chat, isGroup)
+	answer, err := b.ai.AskWithProfileAsToolsMenu(actx, historyKey(info), clean, quotedText(ci), b.aiSettings.profileFor(walletID(info)), calledName, b.aiTools(chat, isGroup, evt, info), b.aiMenuFor(mode))
 	if err != nil {
 		return err
 	}
@@ -632,9 +633,21 @@ func (b *bot) runCommand(ctx context.Context, evt *events.Message, chat types.JI
 			cmd, chatKind(isGroup, chat), senderInfo(info))
 		return b.replyText(ctx, chat, evt, msg)
 	}
-	entry, ok := commandLookup[cmd]
+	mode := modeUniversal
+	if isGroup {
+		mode = b.groupMode(chat, isGroup)
+	}
+	entry, ok := lookupModeCommand(mode, cmd)
 	if !ok {
-		// perintah tak dikenal: di pribadi beri petunjuk, di grup diam saja
+		// Perintah universal yang dimatikan mode aktif dibalas jelas; perintah
+		// yang memang tak dikenal tetap seperti biasa (pribadi ditanya, grup diam).
+		if mode != modeUniversal {
+			if _, exists := commandLookup[cmd]; exists {
+				logx.Warnf("perintah .%s ditolak: tidak ada di mode %s chat=%s %s",
+					cmd, mode, chatKind(isGroup, chat), senderInfo(info))
+				return b.replyText(ctx, chat, evt, fmt.Sprintf("Perintah .%s tidak tersedia di mode %s. Ketik .menu untuk lihat perintah mode ini.", cmd, mode))
+			}
+		}
 		logx.Warnf("perintah tidak dikenal: .%s chat=%s %s", cmd, chatKind(isGroup, chat), senderInfo(info))
 		if !isGroup {
 			return b.replyText(ctx, chat, evt, "Perintah tidak dikenal. Ketik .menu untuk lihat daftar perintah.")
@@ -649,16 +662,22 @@ func (b *bot) runCommand(ctx context.Context, evt *events.Message, chat types.JI
 		info:    info,
 		isGroup: isGroup,
 		cmd:     cmd,
+		mode:    mode,
 	})
 }
 
 func (b *bot) handleHelp(r *cmdRequest) error {
 	ctx, evt, chat, args := r.ctx, r.evt, r.chat, r.args
 	if strings.TrimSpace(args) == "" {
-		return b.replyText(ctx, chat, evt, b.menuText())
+		return b.replyText(ctx, chat, evt, b.menuTextFor(r.mode))
 	}
-	if help, ok := commands.HelpText(commandInfos(), args); ok {
+	if help, ok := commands.HelpText(modeInfos(r.mode), args); ok {
 		return b.replyText(ctx, chat, evt, help)
+	}
+	if normalizeModeName(r.mode) != modeUniversal {
+		if _, exists := commands.HelpText(commandInfos(), args); exists {
+			return b.replyText(ctx, chat, evt, fmt.Sprintf("Perintah %s tidak tersedia di mode %s. Ketik .menu untuk lihat perintah mode ini.", strings.TrimSpace(args), r.mode))
+		}
 	}
 	return b.replyText(ctx, chat, evt, "Perintah tidak dikenal. Ketik .menu untuk lihat daftar perintah.")
 }
@@ -689,7 +708,7 @@ func (b *bot) handleTanya(r *cmdRequest) error {
 	if len(buf) > maxImageBytes {
 		return b.replyText(ctx, chat, evt, imageTooBigText())
 	}
-	answer, err := b.ai.AskImageWithProfile(dctx, question, buf, src.mime, b.aiSettings.profileFor(walletID(info)))
+	answer, err := b.ai.AskImageWithProfileMenu(dctx, question, buf, src.mime, b.aiSettings.profileFor(walletID(info)), b.aiMenuFor(r.mode))
 	if err != nil {
 		return err
 	}

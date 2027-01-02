@@ -98,6 +98,32 @@ func TestMediaAndSettings(t *testing.T) {
 	if v, _ := d.GetSetting("mode"); v != "self" {
 		t.Fatalf("mode = %q", v)
 	}
+
+	// Mode isi grup tersimpan terpisah dari saklar kategori.
+	if v, err := d.GetGroupMode("g1"); err != nil || v != "" {
+		t.Fatalf("mode awal = %q err=%v, mau kosong", v, err)
+	}
+	if err := d.SetGroupMode("g1", "minecraft"); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := d.GetGroupMode("g1"); err != nil || v != "minecraft" {
+		t.Fatalf("mode = %q err=%v, mau minecraft", v, err)
+	}
+	if on, err := d.IsGroupCategoryEnabled("g1", "game"); err != nil || on {
+		t.Fatalf("mode tidak boleh mengubah saklar game: on=%v err=%v", on, err)
+	}
+	if err := d.SetGroupSetting("g1", "ai", false); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := d.GetGroupMode("g1"); err != nil || v != "minecraft" {
+		t.Fatalf("saklar kategori tidak boleh menimpa mode: %q err=%v", v, err)
+	}
+	if err := d.SetGroupMode("g1", "universal"); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := d.GetGroupMode("g1"); err != nil || v != "universal" {
+		t.Fatalf("mode ganti = %q err=%v", v, err)
+	}
 }
 
 func TestDailyStreakBonusAndReset(t *testing.T) {

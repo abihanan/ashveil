@@ -65,10 +65,11 @@ func (b *bot) replyBetResult(ctx context.Context, chat types.JID, evt *events.Me
 }
 
 func (b *bot) handleSlot(r *cmdRequest) error {
-	if r.isGroup {
+	cleanArgs, solo := stripSoloFlag(r.args)
+	if r.isGroup && !solo {
 		return b.handleCasinoTable(r, "slot")
 	}
-	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, cleanArgs, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
 	}
@@ -93,10 +94,11 @@ func (b *bot) handleSlot(r *cmdRequest) error {
 }
 
 func (b *bot) handleRoulette(r *cmdRequest) error {
-	if r.isGroup {
+	cleanArgs, solo := stripSoloFlag(r.args)
+	if r.isGroup && !solo {
 		return b.handleCasinoTable(r, "roulette")
 	}
-	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, cleanArgs, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
 	}
@@ -131,10 +133,11 @@ func (b *bot) handleRoulette(r *cmdRequest) error {
 }
 
 func (b *bot) handleDadu(r *cmdRequest) error {
-	if r.isGroup {
+	cleanArgs, solo := stripSoloFlag(r.args)
+	if r.isGroup && !solo {
 		return b.handleCasinoTable(r, "dadu")
 	}
-	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, cleanArgs, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
 	}
@@ -169,10 +172,11 @@ func (b *bot) handleDadu(r *cmdRequest) error {
 }
 
 func (b *bot) handleKoin(r *cmdRequest) error {
-	if r.isGroup {
+	cleanArgs, solo := stripSoloFlag(r.args)
+	if r.isGroup && !solo {
 		return b.handleCasinoTable(r, "koin")
 	}
-	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
+	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, cleanArgs, r.info, r.isGroup
 	if _, ok, err := b.gameKey(ctx, evt, chat, info, isGroup); !ok {
 		return err
 	}
@@ -297,14 +301,15 @@ func (b *bot) handleGroupBlackjack(r *cmdRequest) error {
 
 func (b *bot) handleBlackjack(r *cmdRequest) error {
 	ctx, evt, chat, args, info, isGroup := r.ctx, r.evt, r.chat, r.args, r.info, r.isGroup
-	if isGroup {
-		return b.handleGroupBlackjack(&cmdRequest{ctx: ctx, evt: evt, chat: chat, args: args, info: info, isGroup: isGroup})
-	}
 	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
 	if !ok {
 		return err
 	}
-	args = strings.TrimSpace(args)
+	cleanArgs, solo := stripSoloFlag(args)
+	if isGroup && !solo && !b.games.Active(key) {
+		return b.handleGroupBlackjack(&cmdRequest{ctx: ctx, evt: evt, chat: chat, args: args, info: info, isGroup: isGroup})
+	}
+	args = strings.TrimSpace(cleanArgs)
 	switch strings.ToLower(args) {
 	case "hit", "h", "tambah":
 		res, found := b.games.BlackjackHit(key)

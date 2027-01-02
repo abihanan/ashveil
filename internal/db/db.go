@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS group_settings (
 	jid TEXT NOT NULL,
 	category TEXT NOT NULL,
 	enabled INTEGER NOT NULL,
+	value TEXT NOT NULL DEFAULT '',
 	PRIMARY KEY (jid, category)
 );
 CREATE TABLE IF NOT EXISTS settings (
@@ -218,6 +219,7 @@ func Open(path string) (*DB, error) {
 		`ALTER TABLE loans ADD COLUMN chat_jid TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE wallets ADD COLUMN daily_streak INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE wallets ADD COLUMN bank INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE group_settings ADD COLUMN value TEXT NOT NULL DEFAULT ''`,
 	} {
 		// Abaikan error jika kolom sudah ada pada database lama.
 		_, _ = d.Exec(stmt)

@@ -19,6 +19,7 @@ func commandsMissionRewardsForTest() map[string]commands.MissionReward {
 type fakeSettings struct {
 	values map[string]string
 	groups map[string]bool
+	modes  map[string]string
 	err    error
 }
 
@@ -60,6 +61,24 @@ func (f *fakeSettings) IsGroupCategoryEnabled(jid, category string) (bool, error
 		return true, nil
 	}
 	return v, nil
+}
+
+func (f *fakeSettings) SetGroupMode(jid, mode string) error {
+	if f.err != nil {
+		return f.err
+	}
+	if f.modes == nil {
+		f.modes = map[string]string{}
+	}
+	f.modes[jid] = mode
+	return nil
+}
+
+func (f *fakeSettings) GetGroupMode(jid string) (string, error) {
+	if f.err != nil {
+		return "", f.err
+	}
+	return f.modes[jid], nil
 }
 
 // fakeWallet adalah adapter in-memory untuk WalletStore.
