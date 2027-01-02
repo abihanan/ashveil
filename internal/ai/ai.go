@@ -166,6 +166,17 @@ type Config struct {
 	Reader        search.PageReader // nil = tool baca_url tidak ditawarkan
 }
 
+// Tool adalah fungsi tambahan per-permintaan yang ditawarkan ke model
+// di samping tool bawaan. Run mengembalikan teks hasil untuk model;
+// PromptRule (bila ada) ditambahkan ke aturan sistem.
+type Tool struct {
+	Name        string
+	Description string
+	Parameters  map[string]any
+	PromptRule  string
+	Run         func(ctx context.Context, args map[string]any) string
+}
+
 // Configure menerapkan seluruh konfigurasi AI dalam satu kali kunci.
 func (c *Client) Configure(cfg Config) {
 	cleanNames := make([]string, 0, len(cfg.Names))
@@ -449,6 +460,27 @@ func (c *Client) tools() []tool {
 	return []tool{{FunctionDeclarations: decls}}
 }
 
+// toolsWith menggabungkan deklarasi tool bawaan dengan tool per-permintaan.
+func (c *Client) toolsWith(extra []Tool) []tool {
+	if len(extra) == 0 {
+		return c.tools()
+	}
+	var decls []functionDeclaration
+	if base := c.tools(); len(base) > 0 {
+		decls = append(decls, base[0].FunctionDeclarations...)
+	}
+	for _, t := range extra {
+		if strings.TrimSpace(t.Name) == "" {
+			continue
+		}
+		decls = append(decls, functionDeclaration{Name: t.Name, Description: t.Description, Parameters: t.Parameters})
+	}
+	if len(decls) == 0 {
+		return nil
+	}
+	return []tool{{FunctionDeclarations: decls}}
+}
+
 func (c *Client) generate(ctx context.Context, system string, contents []content, tools []tool) (*content, error) {
 	if c.apiKey == "" {
 		return nil, errors.New("GEMINI_API_KEY kosong")
@@ -645,6 +677,17 @@ func contentText(res *content) string {
 	return strings.TrimSpace(sb.String())
 }
 
+// runToolWithExtra menjalankan tool per-permintaan bila namanya cocok,
+// selain itu meneruskan ke tool bawaan.
+func (c *Client) runToolWithExtra(ctx context.Context, name, menu string, args map[string]any, extra []Tool) string {
+	for _, t := range extra {
+		if t.Name == name && t.Run != nil {
+			return t.Run(ctx, args)
+		}
+	}
+	return c.runTool(ctx, name, menu, args)
+}
+
 func (c *Client) runTool(ctx context.Context, name, menu string, args map[string]any) string {
 	switch name {
 	case toolMenuName:
@@ -773,6 +816,16 @@ func (c *Client) AskWithProfile(ctx context.Context, key, text, quotedText, prof
 // AskWithProfileAs seperti AskWithProfile, ditambah nama AI yang dipanggil
 // supaya kepribadian khusus nama itu yang dipakai.
 func (c *Client) AskWithProfileAs(ctx context.Context, key, text, quotedText, profile, calledName string) (string, error) {
+	return c.askWithTools(ctx, key, text, quotedText, profile, calledName, nil)
+}
+
+// AskWithProfileAsTools sama seperti AskWithProfileAs, ditambah tool
+// per-permintaan yang hanya berlaku untuk panggilan ini.
+func (c *Client) AskWithProfileAsTools(ctx context.Context, key, text, quotedText, profile, calledName string, extra []Tool) (string, error) {
+	return c.askWithTools(ctx, key, text, quotedText, profile, calledName, extra)
+}
+
+func (c *Client) askWithTools(ctx context.Context, key, text, quotedText, profile, calledName string, extra []Tool) (string, error) {
 	prompt := truncate(text, 4000)
 	if strings.TrimSpace(quotedText) != "" {
 		prompt = "Pesan bot yang di-reply pengguna (konteks):\n\"\"\"" + truncate(quotedText, 1000) +
@@ -799,7 +852,12 @@ func (c *Client) AskWithProfileAs(ctx context.Context, key, text, quotedText, pr
 	c.mu.Unlock()
 	baseSystem := withUserProfile(c.systemWithDataFor(calledName), profile)
 	system := baseSystem
-	tools := c.tools()
+	for _, t := range extra {
+		if rule := strings.TrimSpace(t.PromptRule); rule != "" {
+			system += "\n" + rule
+		}
+	}
+	tools := c.toolsWith(extra)
 	useTools := len(tools) > 0
 
 	res, err := c.generate(ctx, system, contents, tools)
@@ -828,7 +886,7 @@ func (c *Client) AskWithProfileAs(ctx context.Context, key, text, quotedText, pr
 		respParts := make([]part, 0, len(calls))
 		for _, call := range calls {
 			lastToolName = call.Name
-			lastToolOutput = c.runTool(ctx, call.Name, menu, call.Args)
+			lastToolOutput = c.runToolWithExtra(ctx, call.Name, menu, call.Args, extra)
 			respParts = append(respParts, part{FunctionResponse: &functionResponse{
 				ID:       call.ID,
 				Name:     call.Name,
@@ -857,7 +915,16 @@ func (c *Client) AskWithProfileAs(ctx context.Context, key, text, quotedText, pr
 			answer = contentText(next)
 		}
 	}
-	if answer == "" && lastToolName == toolMenuName {
+	// Hasil tool per-permintaan sudah terformat siap kirim, jadi dipakai
+	// langsung bila model tidak menulis jawaban akhir.
+	extraTool := false
+	for _, t := range extra {
+		if t.Name == lastToolName {
+			extraTool = true
+			break
+		}
+	}
+	if answer == "" && (lastToolName == toolMenuName || extraTool) {
 		answer = lastToolOutput
 	}
 	if answer == "" {

@@ -589,7 +589,7 @@ func (b *bot) processMessage(evt *events.Message) error {
 	logx.Infof("AI chat: chat=%s %s nama=%q", chatKind(isGroup, chat), senderInfo(info), calledName)
 	actx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	answer, err := b.ai.AskWithProfileAs(actx, historyKey(info), clean, quotedText(ci), b.aiSettings.profileFor(walletID(info)), calledName)
+	answer, err := b.ai.AskWithProfileAsTools(actx, historyKey(info), clean, quotedText(ci), b.aiSettings.profileFor(walletID(info)), calledName, b.economyAITools(chat, isGroup, evt, info))
 	if err != nil {
 		return err
 	}
