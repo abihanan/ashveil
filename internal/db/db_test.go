@@ -492,9 +492,9 @@ func TestMarketHoldings(t *testing.T) {
 	if _, _, _, err := d.SellAsset("u1", "ASH", 11, 120, 0); !errors.Is(err, ErrInsufficientAsset) {
 		t.Errorf("jual melebihi unit = %v", err)
 	}
-	proc, prof, bal, err := d.SellAsset("u1", "ASH", 4, 120, 0)
-	if err != nil || proc != 480 || prof != 120 || bal != 580 {
-		t.Fatalf("SellAsset sebagian = proc=%d prof=%d bal=%d err=%v", proc, prof, bal, err)
+	proc, prof, _, err := d.SellAsset("u1", "ASH", 4, 120, 0)
+	if err != nil || proc != 480 || prof != 120 {
+		t.Fatalf("SellAsset sebagian = proc=%d prof=%d err=%v", proc, prof, err)
 	}
 	if _, _, _, err := d.SellAsset("u1", "ASH", 6, 100, 0); !errors.Is(err, ErrPoolInsufficient) {
 		t.Errorf("jual saat kas kurang = %v", err)
@@ -502,9 +502,9 @@ func TestMarketHoldings(t *testing.T) {
 	if err := d.AddBotPool(500); err != nil {
 		t.Fatal(err)
 	}
-	proc, prof, bal, err = d.SellAsset("u1", "ASH", 6, 100, 0)
-	if err != nil || proc != 600 || prof != 60 || bal != 1180 {
-		t.Fatalf("SellAsset semua = proc=%d prof=%d bal=%d err=%v", proc, prof, bal, err)
+	proc, prof, _, err = d.SellAsset("u1", "ASH", 6, 100, 0)
+	if err != nil || proc != 600 || prof != 60 {
+		t.Fatalf("SellAsset semua = proc=%d prof=%d err=%v", proc, prof, err)
 	}
 	if hs, _ := d.GetHoldings("u1"); len(hs) != 0 {
 		t.Errorf("holdings setelah jual semua = %+v", hs)

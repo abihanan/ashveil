@@ -103,6 +103,18 @@ func (f *fakeWallet) AddCoins(userID string, amount int64) error {
 	return nil
 }
 
+func (f *fakeWallet) AddCoinsWithCap(userID string, amount int64, exempt bool) (int64, bool, error) {
+	if f.err != nil {
+		return 0, false, f.err
+	}
+	if f.coins == nil {
+		f.coins = map[string]int64{}
+	}
+	f.coins[userID] += amount
+	f.added = append(f.added, amount)
+	return f.coins[userID], false, nil
+}
+
 func (f *fakeWallet) DebitCoins(userID string, amount int64) error {
 	if f.coins[userID] < amount {
 		return db.ErrInsufficient
@@ -222,6 +234,72 @@ func (f *fakeWallet) ClaimFreeGameReward(userID, date string, amount, cap int64)
 
 func (f *fakeWallet) EconomyStats(dayStartMs, dayEndMs int64) (db.EconomyStats, error) {
 	return db.EconomyStats{PoolTotal: f.pool}, nil
+}
+
+func (f *fakeWallet) GetBusinessMigrated(userID string) (bool, error) {
+	if f.err != nil {
+		return false, f.err
+	}
+	return false, nil
+}
+
+func (f *fakeWallet) SetBusinessMigrated(userID string) error {
+	if f.err != nil {
+		return f.err
+	}
+	return nil
+}
+
+func (f *fakeWallet) GetNetWorth(userID string) (netWorth int64, err error) {
+	if f.err != nil {
+		return 0, f.err
+	}
+	if f.coins == nil {
+		return 0, nil
+	}
+	return f.coins[userID], nil
+}
+
+func (f *fakeWallet) GetDailyJob(userID string) (jobID string, lastClaim int64, err error) {
+	if f.err != nil {
+		return "", 0, f.err
+	}
+	return "", 0, nil
+}
+
+func (f *fakeWallet) SetDailyJob(userID, jobID string, nowMs int64) error {
+	if f.err != nil {
+		return f.err
+	}
+	return nil
+}
+
+func (f *fakeWallet) ResetDailyJob(userID string) error {
+	if f.err != nil {
+		return f.err
+	}
+	return nil
+}
+
+func (f *fakeWallet) IncrementJobProgress(userID, date, jobID string) error {
+	if f.err != nil {
+		return f.err
+	}
+	return nil
+}
+
+func (f *fakeWallet) GetRobberyOffenseCount(userID string) (count int, lastAt int64, err error) {
+	if f.err != nil {
+		return 0, 0, f.err
+	}
+	return 0, 0, nil
+}
+
+func (f *fakeWallet) RecordRobberyAttempt(robberID, victimID, groupJID string, success, caught, fine int64, nowMs int64) error {
+	if f.err != nil {
+		return f.err
+	}
+	return nil
 }
 
 func TestSettingsSeamDrivesTTSChatToggle(t *testing.T) {

@@ -123,6 +123,63 @@ func (b *bot) handlePajak(r *cmdRequest) error {
 	))
 }
 
+func (b *bot) handleDailyJob(r *cmdRequest) error {
+	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
+	userID := walletID(info)
+	
+	// parse args: "ambil" or "klaim"
+	arg := strings.ToLower(strings.TrimSpace(args))
+	
+	switch arg {
+	case "ambil", "get":
+		// pick new job
+		jobID, lastClaim, err := b.wallet.GetDailyJob(userID)
+		if err != nil {
+			return b.replyText(ctx, chat, evt, fmt.Sprintf("Gagal baca status job: %v", err))
+		}
+		if lastClaim > 0 {
+			return b.replyText(ctx, chat, evt, fmt.Sprintf("Sudah punya job aktif: %s. Klaim dulu dengan .job klaim atau tunggu next day.", commands.FindJobByID(jobID).Name))
+		}
+		
+		// pick random job
+		job := commands.GetDailyJob()
+		now := time.Now().UnixMilli()
+		if err := b.wallet.SetDailyJob(userID, job.ID, now); err != nil {
+			return b.replyText(ctx, chat, evt, fmt.Sprintf("Gagal ambil job: %v", err))
+		}
+		return b.replyText(ctx, chat, evt, fmt.Sprintf("*Job baru!*%s\nTarget: %d task(s)\nReward: %d koin\nKerja dengan aktif di grup/commands. Bot catat progress otomatis.", job.Name, job.Target, job.Reward))
+		
+	case "klaim", "claim":
+		// claim reward
+		_, lastClaim, err := b.wallet.GetDailyJob(userID)
+		if err != nil {
+			return b.replyText(ctx, chat, evt, fmt.Sprintf("Gagal baca status job: %v", err))
+		}
+		if lastClaim == 0 {
+			return b.replyText(ctx, chat, evt, "Tidak ada job aktif. Ambil job dulu dengan .job ambil.")
+		}
+		
+		earned, err := commands.ClaimJobReward(b.wallet.(*db.DB), userID, time.Now().UnixMilli())
+		if err != nil {
+			return b.replyText(ctx, chat, evt, fmt.Sprintf("Gagal klaim reward: %v", err))
+		}
+		return b.replyText(ctx, chat, evt, fmt.Sprintf("*Job selesai!* Hadiah +%d koin! Saldo sekarang: %d koin", earned, earned))
+		
+	default:
+		// show status
+		jobID, lastClaim, err := b.wallet.GetDailyJob(userID)
+		if err != nil {
+			return b.replyText(ctx, chat, evt, fmt.Sprintf("Gagal baca status job: %v", err))
+		}
+		if lastClaim == 0 {
+			return b.replyText(ctx, chat, evt, fmt.Sprintf("Belum ada job aktif.\n%s\nGunakan `.job ambil` untuk ambil job baru.", commands.FormatJobList()))
+		}
+		
+		job := commands.FindJobByID(jobID)
+		return b.replyText(ctx, chat, evt, commands.JobProgressMessage(job.ID, 0, job.Target))
+	}
+}
+
 func (b *bot) handleDaily(r *cmdRequest) error {
 	ctx, evt, chat, info := r.ctx, r.evt, r.chat, r.info
 	if b.faucetBlocked(walletID(info)) {

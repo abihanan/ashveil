@@ -12,14 +12,15 @@ type BusinessSpec struct {
 	Name          string
 	Price         int64
 	IncomePerHour int64
+	Maintenance   int64
 }
 
 var businessCatalog = []BusinessSpec{
-	{Code: "warung", Name: "🏪 Warung Sembako", Price: 100000, IncomePerHour: 1500},
-	{Code: "kafe", Name: "☕ Kedai Kopi", Price: 250000, IncomePerHour: 4000},
-	{Code: "laundry", Name: "🧺 Usaha Laundry", Price: 500000, IncomePerHour: 8500},
-	{Code: "sawit", Name: "🌴 Kebun Sawit", Price: 1500000, IncomePerHour: 27000},
-	{Code: "properti", Name: "🏘️ Kontrakan & Kos", Price: 5000000, IncomePerHour: 95000},
+	{Code: "warung", Name: "🏪 Warung Sembako", Price: 100000, IncomePerHour: 1500, Maintenance: 50},
+	{Code: "kafe", Name: "☕ Kedai Kopi", Price: 250000, IncomePerHour: 4000, Maintenance: 120},
+	{Code: "laundry", Name: "🧺 Usaha Laundry", Price: 500000, IncomePerHour: 8500, Maintenance: 250},
+	{Code: "sawit", Name: "🌴 Kebun Sawit", Price: 1500000, IncomePerHour: 27000, Maintenance: 700},
+	{Code: "properti", Name: "🏘️ Kontrakan & Kos", Price: 5000000, IncomePerHour: 95000, Maintenance: 2000},
 }
 
 func Businesses() []BusinessSpec {

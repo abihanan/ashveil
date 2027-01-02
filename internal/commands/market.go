@@ -122,3 +122,49 @@ func NextMarketUpdate(now time.Time) time.Duration {
 	rem := sec - (now.Unix() % sec)
 	return time.Duration(rem) * time.Second
 }
+
+// IsMarketOpen mengembalikan true jika pasar buka pada waktu WIB sekarang.
+// Pasar buka Senin-Jumat 09:00-16:00 WIB, tutup hari Sabtu-Minggu.
+func IsMarketOpen(now time.Time) bool {
+	wib := time.FixedZone("WIB", 7*3600)
+	t := now.In(wib)
+	
+	// Tutup hari Sabtu (6) dan Minggu (0)
+	dow := t.Weekday()
+	if dow == time.Saturday || dow == time.Sunday {
+		return false
+	}
+	
+	// Tutup sebelum jam 09:00 dan sesudah 16:00 WIB
+	hour := t.Hour()
+	return hour >= MarketHoursStart && hour < MarketHoursEnd
+}
+
+// ApplyTransactionFee menghitung biaya transaksi (buy atau sell).
+func ApplyTransactionFee(amount int64, isBuy bool) (fee, net int64) {
+	var percent int64
+	if isBuy {
+		percent = MarketBuyFeePercent
+	} else {
+		percent = MarketSellFeePercent
+	}
+	fee = amount * percent / 100
+	if fee < 1 && amount > 0 {
+		fee = 1
+	}
+	net = amount - fee
+	return fee, net
+}
+
+// DividendForProfit menghitung bonus dividend untuk profit holding >7 hari.
+func DividendForProfit(profit int64, boughtAtUnix int64) int64 {
+	if profit <= 0 || boughtAtUnix <= 0 {
+		return 0
+	}
+	bought := time.Unix(boughtAtUnix, 0)
+	holdDays := int(time.Since(bought).Hours() / 24)
+	if holdDays < MinHoldingDaysForDividend {
+		return 0
+	}
+	return profit * DividendPercent / 100
+}

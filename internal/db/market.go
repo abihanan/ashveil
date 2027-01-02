@@ -8,18 +8,24 @@ import (
 	"time"
 )
 
+const (
+	MinHoldingDaysForDividend = 7
+	DividendPercent           = 5
+)
+
 type Holding struct {
 	UserID    string
 	Asset     string
 	Units     int64
 	CostBasis int64
+	BoughtAt  int64 // unix timestamp when asset was bought
 }
 
 // MarketStore menyimpan kepemilikan aset pasar dan seed harga acak per bucket.
 type MarketStore interface {
 	GetHoldings(userID string) ([]Holding, error)
 	BuyAsset(userID, asset string, units, totalCost int64) (int64, error)
-	SellAsset(userID, asset string, units, pricePerUnit, tax int64) (proceeds, profit, newBalance int64, err error)
+	SellAsset(userID, asset string, units, pricePerUnit, tax int64) (proceeds, profit, dividend int64, err error)
 	MarketSeed(asset string, bucket int64) (int64, error)
 }
 
@@ -50,7 +56,7 @@ func (db *DB) MarketSeed(asset string, bucket int64) (int64, error) {
 }
 
 func (db *DB) GetHoldings(userID string) ([]Holding, error) {
-	rows, err := db.sql.Query(`SELECT user_id, asset, units, cost_basis FROM market_holdings WHERE user_id = ? AND units > 0 ORDER BY asset ASC`, userID)
+	rows, err := db.sql.Query(`SELECT user_id, asset, units, cost_basis, bought_at FROM market_holdings WHERE user_id = ? AND units > 0 ORDER BY asset ASC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +64,7 @@ func (db *DB) GetHoldings(userID string) ([]Holding, error) {
 	var out []Holding
 	for rows.Next() {
 		var h Holding
-		if err := rows.Scan(&h.UserID, &h.Asset, &h.Units, &h.CostBasis); err != nil {
+		if err := rows.Scan(&h.UserID, &h.Asset, &h.Units, &h.CostBasis, &h.BoughtAt); err != nil {
 			return nil, err
 		}
 		out = append(out, h)
@@ -88,9 +94,9 @@ func (db *DB) BuyAsset(userID, asset string, units, totalCost int64) (int64, err
 		return 0, ErrInsufficient
 	}
 
-	if _, err := tx.Exec(`INSERT INTO market_holdings (user_id, asset, units, cost_basis) VALUES (?, ?, ?, ?)
-		ON CONFLICT(user_id, asset) DO UPDATE SET units = units + excluded.units, cost_basis = cost_basis + excluded.cost_basis`,
-		userID, asset, units, totalCost); err != nil {
+	if _, err := tx.Exec(`INSERT INTO market_holdings (user_id, asset, units, cost_basis, bought_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(user_id, asset) DO UPDATE SET units = units + excluded.units, cost_basis = cost_basis + excluded.cost_basis, bought_at = MIN(market_holdings.bought_at, excluded.bought_at)`,
+		userID, asset, units, totalCost, time.Now().Unix()); err != nil {
 		return 0, err
 	}
 	if _, err := tx.Exec(`INSERT INTO bot_pool (id, coins) VALUES (1, ?)
@@ -112,7 +118,8 @@ func (db *DB) BuyAsset(userID, asset string, units, totalCost int64) (int64, err
 
 // SellAsset menjual aset; tax ditahan di kas bot sehingga kas hanya berkurang
 // sebesar yang diterima pengguna. proceeds dan profit adalah nilai bersih.
-func (db *DB) SellAsset(userID, asset string, units, pricePerUnit, tax int64) (proceeds, profit, newBalance int64, err error) {
+// Jika holding > MinHoldingDaysForDividend dan profit positif, tambahkan dividend.
+func (db *DB) SellAsset(userID, asset string, units, pricePerUnit, tax int64) (proceeds, profit, dividend int64, err error) {
 	if units <= 0 || pricePerUnit <= 0 || tax < 0 {
 		return 0, 0, 0, ErrInvalidAmount
 	}
@@ -122,9 +129,9 @@ func (db *DB) SellAsset(userID, asset string, units, pricePerUnit, tax int64) (p
 	}
 	defer tx.Rollback()
 
-	var owned, costBasis int64
-	err = tx.QueryRow(`SELECT units, cost_basis FROM market_holdings WHERE user_id = ? AND asset = ?`, userID, asset).
-		Scan(&owned, &costBasis)
+	var owned, costBasis, boughtAt int64
+	err = tx.QueryRow(`SELECT units, cost_basis, bought_at FROM market_holdings WHERE user_id = ? AND asset = ?`, userID, asset).
+		Scan(&owned, &costBasis, &boughtAt)
 	if errors.Is(err, sql.ErrNoRows) || owned < units {
 		return 0, 0, 0, ErrInsufficientAsset
 	}
@@ -139,6 +146,15 @@ func (db *DB) SellAsset(userID, asset string, units, pricePerUnit, tax int64) (p
 	}
 	proceeds = gross - tax
 	profit = proceeds - soldCost
+
+	// Calculate dividend for long-term holdings
+	if profit > 0 && boughtAt > 0 {
+		holdDays := int(time.Since(time.Unix(boughtAt, 0)).Hours() / 24)
+		if holdDays >= MinHoldingDaysForDividend {
+			dividend = profit * DividendPercent / 100
+			proceeds += dividend
+		}
+	}
 
 	res, err := tx.Exec(`UPDATE bot_pool SET coins = coins - ? WHERE id = 1 AND coins >= ?`, proceeds, proceeds)
 	if err != nil {
@@ -176,11 +192,17 @@ func (db *DB) SellAsset(userID, asset string, units, pricePerUnit, tax int64) (p
 			return 0, 0, 0, err
 		}
 	}
+	if dividend > 0 {
+		if err := recordLedgerTx(tx, userID, "dividend", dividend, now); err != nil {
+			return 0, 0, 0, err
+		}
+	}
+	var newBalance int64
 	if err := tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, userID).Scan(&newBalance); err != nil {
 		return 0, 0, 0, err
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, 0, 0, err
 	}
-	return proceeds, profit, newBalance, nil
+	return proceeds, profit, dividend, nil
 }

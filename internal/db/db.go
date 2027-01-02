@@ -63,7 +63,12 @@ CREATE TABLE IF NOT EXISTS wallets (
 	bank INTEGER NOT NULL DEFAULT 0,
 	last_daily TEXT NOT NULL DEFAULT '',
 	daily_streak INTEGER NOT NULL DEFAULT 0,
-	last_wealth_tax TEXT NOT NULL DEFAULT ''
+	last_wealth_tax TEXT NOT NULL DEFAULT '',
+	daily_job TEXT NOT NULL DEFAULT '',
+	daily_job_last_claim INTEGER NOT NULL DEFAULT 0,
+	business_migrated INTEGER NOT NULL DEFAULT 0,
+	robbery_count INTEGER NOT NULL DEFAULT 0,
+	last_robbery_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS user_stats (
 	user_id TEXT PRIMARY KEY,
@@ -207,7 +212,35 @@ CREATE TABLE IF NOT EXISTS user_businesses (
 	biz_code TEXT NOT NULL,
 	units INTEGER NOT NULL DEFAULT 1,
 	last_claimed_at INTEGER NOT NULL,
+	revenue INTEGER NOT NULL DEFAULT 0,
+	maintenance INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (user_id, biz_code)
+);
+CREATE TABLE IF NOT EXISTS robbery_offenses (
+	user_id TEXT PRIMARY KEY,
+	count INTEGER NOT NULL DEFAULT 0,
+	last_robbery_at INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS robbery_attempts (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	robber_id TEXT NOT NULL,
+	victim_id TEXT NOT NULL,
+	group_jid TEXT NOT NULL,
+	success INTEGER NOT NULL DEFAULT 0,
+	fine_paid INTEGER NOT NULL DEFAULT 0,
+	caught INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS daily_jobs (
+	user_id TEXT NOT NULL,
+	date TEXT NOT NULL,
+	job_id TEXT NOT NULL,
+	progress INTEGER NOT NULL DEFAULT 0,
+	target INTEGER NOT NULL,
+	completed INTEGER NOT NULL DEFAULT 0,
+	claimed INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (user_id, date, job_id)
 );
 `
 
@@ -229,6 +262,15 @@ func Open(path string) (*DB, error) {
 		`ALTER TABLE wallets ADD COLUMN bank INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE wallets ADD COLUMN last_wealth_tax TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE group_settings ADD COLUMN value TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE wallets ADD COLUMN daily_job TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE wallets ADD COLUMN daily_job_last_claim INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE wallets ADD COLUMN business_migrated INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE wallets ADD COLUMN robbery_count INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE wallets ADD COLUMN last_robbery_at INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE user_businesses ADD COLUMN revenue INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE user_businesses ADD COLUMN maintenance INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE market_holdings ADD COLUMN bought_at INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE market_holdings ADD COLUMN realized_profit INTEGER NOT NULL DEFAULT 0`,
 	} {
 		// Abaikan error jika kolom sudah ada pada database lama.
 		_, _ = d.Exec(stmt)

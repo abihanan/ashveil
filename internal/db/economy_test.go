@@ -127,12 +127,14 @@ func TestSellAssetWithTax(t *testing.T) {
 	if _, err := d.BuyAsset("u1", "ASH", 4, 400); err != nil {
 		t.Fatal(err)
 	}
-	proc, _, bal, err := d.SellAsset("u1", "ASH", 4, 100, 40)
+	proc, _, _, err := d.SellAsset("u1", "ASH", 4, 100, 40)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if proc != 360 || bal != 960 {
-		t.Fatalf("jual bersih: proc=%d bal=%d", proc, bal)
+	// Balance starts 1000, buy 400 → 600, sell net 360 → 960
+	bal, err := d.Wallet("u1")
+	if err != nil || proc != 360 || bal != 960 {
+		t.Fatalf("jual bersih: proc=%d bal=%d err=%v", proc, bal, err)
 	}
 	if pool, _ := d.BotPool(); pool != 40 {
 		t.Fatalf("kas harus berkurang hanya sebesar bersih, pajak 40 tertinggal: %d", pool)

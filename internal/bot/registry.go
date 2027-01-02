@@ -132,6 +132,10 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleDaily,
 	},
 	{
+		Info:    commands.CommandInfo{Name: "job", Aliases: []string{"kerja", "dailyjob"}, Category: "Ekonomi", Usage: ".job | .job ambil | .job klaim", Help: "lihat pekerjaan harian atau ambil pekerjaan baru (.job ambil) atau klaim hadiah (.job klaim).", Main: true},
+		Handler: (*bot).handleDailyJob,
+	},
+	{
 		Info:    commands.CommandInfo{Name: "transfer", Category: "Ekonomi", Usage: ".transfer @member 100", Help: "kirim koin ke pengguna lain (bisa juga reply pesan atau pakai nomor).", Main: true},
 		Handler: (*bot).handleTransfer,
 	},

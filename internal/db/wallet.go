@@ -45,6 +45,16 @@ type WalletStore interface {
 	ClaimFreeGameReward(userID, date string, amount, cap int64) (int64, error)
 	EconomyStats(dayStartMs, dayEndMs int64) (EconomyStats, error)
 	ApplyWealthTax(userID, date string, threshold, percent int64) (taxed, newBalance int64, err error)
+	AddCoinsWithCap(userID string, amount int64, exempt bool) (int64, bool, error)
+	GetDailyJob(userID string) (jobID string, lastClaim int64, err error)
+	SetDailyJob(userID, jobID string, nowMs int64) error
+	ResetDailyJob(userID string) error
+	IncrementJobProgress(userID, date, jobID string) error
+	GetRobberyOffenseCount(userID string) (count int, lastAt int64, err error)
+	RecordRobberyAttempt(robberID, victimID, groupJID string, success, caught, fine int64, nowMs int64) error
+	GetBusinessMigrated(userID string) (bool, error)
+	SetBusinessMigrated(userID string) error
+	GetNetWorth(userID string) (netWorth int64, err error)
 }
 
 func (db *DB) Wallet(userID string) (int64, error) {
@@ -330,4 +340,187 @@ func (db *DB) ApplyWealthTax(userID, date string, threshold, percent int64) (tax
 		return 0, 0, err
 	}
 	return taxed, newBalance, nil
+}
+
+const balanceCap int64 = 1_000_000
+
+// AddCoinsWithCap menambah saldo dengan cap 1 juta pada wallet.coins.
+// Exempt=true skip cap check (owner gift/faucer).
+// Returns: newBalance, wasCapped (true if coins truncated).
+func (db *DB) AddCoinsWithCap(userID string, amount int64, exempt bool) (int64, bool, error) {
+	if amount <= 0 {
+		return 0, false, ErrInvalidAmount
+	}
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return 0, false, err
+	}
+	defer tx.Rollback()
+
+	var current int64
+	err = tx.QueryRow(`SELECT coins FROM wallets WHERE user_id = ?`, userID).Scan(&current)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, false, err
+	}
+	if err == sql.ErrNoRows {
+		current = 0
+	}
+
+	if !exempt && current >= balanceCap {
+		return current, false, nil
+	}
+
+	newBalance := current + amount
+	capped := false
+	if !exempt && newBalance > balanceCap {
+		newBalance = balanceCap
+		capped = true
+	}
+
+	if _, err := tx.Exec(`INSERT INTO wallets (user_id, coins, last_daily) VALUES (?, ?, '')
+		ON CONFLICT(user_id) DO UPDATE SET coins = excluded.coins`, userID, newBalance); err != nil {
+		return 0, false, err
+	}
+	if err := recordLedgerTx(tx, userID, "tambahan", amount, time.Now().UnixMilli()); err != nil {
+		return 0, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, false, err
+	}
+	return newBalance, capped, nil
+}
+
+// GetDailyJob membaca daily_job dan last_claim dari wallets.
+func (db *DB) GetDailyJob(userID string) (jobID string, lastClaim int64, err error) {
+	var lastClaimInt int64
+	err = db.sql.QueryRow(`SELECT daily_job, daily_job_last_claim FROM wallets WHERE user_id = ?`, userID).Scan(&jobID, &lastClaimInt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, nil
+	}
+	return jobID, lastClaimInt, err
+}
+
+// SetDailyJob mengatur daily_job dan timestamp claim.
+func (db *DB) SetDailyJob(userID, jobID string, nowMs int64) error {
+	_, err := db.sql.Exec(`UPDATE wallets SET daily_job = ?, daily_job_last_claim = ? WHERE user_id = ?`, jobID, nowMs, userID)
+	return err
+}
+
+// ResetDailyJob menghapus daily_job current.
+func (db *DB) ResetDailyJob(userID string) error {
+	_, err := db.sql.Exec(`UPDATE wallets SET daily_job = '', daily_job_last_claim = 0 WHERE user_id = ?`, userID)
+	return err
+}
+
+// GetJobProgress reads current progress for a job on a specific date.
+func (db *DB) GetJobProgress(userID, date, jobID string) (int, error) {
+	var progress int
+	err := db.sql.QueryRow(`SELECT progress FROM daily_jobs WHERE user_id = ? AND date = ? AND job_id = ?`,
+		userID, date, jobID).Scan(&progress)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return progress, err
+}
+
+// SetJobProgress sets progress for a job on a specific date (upsert).
+func (db *DB) SetJobProgress(userID, date, jobID string, progress int) error {
+	_, err := db.sql.Exec(`INSERT INTO daily_jobs (user_id, date, job_id, progress, target, completed, claimed)
+		VALUES (?, ?, ?, ?, 0, 0, 0)
+		ON CONFLICT(user_id, date, job_id) DO UPDATE SET progress = excluded.progress`,
+		userID, date, jobID, progress)
+	return err
+}
+
+// IncrementJobProgress increments progress by 1, creates row if not exists.
+func (db *DB) IncrementJobProgress(userID, date, jobID string) error {
+	_, err := db.sql.Exec(`INSERT INTO daily_jobs (user_id, date, job_id, progress, target, completed, claimed)
+		VALUES (?, ?, ?, 1, 0, 0, 0)
+		ON CONFLICT(user_id, date, job_id) DO UPDATE SET progress = progress + 1`,
+		userID, date, jobID)
+	return err
+}
+
+// GetRobberyOffenseCount membaca count dan last_at dari robbery_offenses.
+func (db *DB) GetRobberyOffenseCount(userID string) (count int, lastAt int64, err error) {
+	err = db.sql.QueryRow(`SELECT count, last_robbery_at FROM robbery_offenses WHERE user_id = ?`, userID).Scan(&count, &lastAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, nil
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	err = db.sql.QueryRow(`SELECT robbery_count, last_robbery_at FROM wallets WHERE user_id = ?`, userID).Scan(&count, &lastAt)
+	return count, lastAt, err
+}
+
+// RecordRobberyAttempt mencatat attempt dan update offence count.
+func (db *DB) RecordRobberyAttempt(robberID, victimID, groupJID string, success, caught, fine int64, nowMs int64) error {
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`INSERT INTO robbery_attempts (robber_id, victim_id, group_jid, success, caught, fine_paid, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, robberID, victimID, groupJID, success, caught, fine, nowMs); err != nil {
+		return err
+	}
+
+	// Update wallet offense counters
+	_, err = tx.Exec(`UPDATE wallets SET robbery_count = robbery_count + 1, last_robbery_at = ? WHERE user_id = ?`, nowMs, robberID)
+	if err != nil {
+		return err
+	}
+
+	// Update or insert offense record
+	_, err = tx.Exec(`INSERT INTO robbery_offenses (user_id, count, last_robbery_at, created_at)
+		VALUES (?, 1, ?, ?)
+		ON CONFLICT(user_id) DO UPDATE SET count = count + 1, last_robbery_at = ?`, robberID, nowMs, nowMs, nowMs)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// GetBusinessMigrated cek flag business_migrated.
+func (db *DB) GetBusinessMigrated(userID string) (bool, error) {
+	var v int
+	err := db.sql.QueryRow(`SELECT business_migrated FROM wallets WHERE user_id = ?`, userID).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return v == 1, nil
+}
+
+// SetBusinessMigrated set flag business_migrated.
+func (db *DB) SetBusinessMigrated(userID string) error {
+	_, err := db.sql.Exec(`UPDATE wallets SET business_migrated = 1 WHERE user_id = ?`, userID)
+	return err
+}
+
+// GetNetWorth menghitung net_worth = wallet + bank + business_assets.
+// business_assets = sum(units * base_price dari user_businesses).
+func (db *DB) GetNetWorth(userID string) (netWorth int64, err error) {
+	var wallet, bank int64
+	err = db.sql.QueryRow(`SELECT coins, bank FROM wallets WHERE user_id = ?`, userID).Scan(&wallet, &bank)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+
+	// business_assets dari market (assumed same as base price)
+	var bizSum int64
+	err = db.sql.QueryRow(`SELECT COALESCE(SUM(units * ?), 0) FROM user_businesses WHERE user_id = ?`, 1000, userID).Scan(&bizSum)
+	if err != nil {
+		return 0, err
+	}
+
+	return wallet + bank + bizSum, nil
 }

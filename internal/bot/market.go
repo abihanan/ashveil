@@ -103,11 +103,15 @@ func (b *bot) handleBeli(r *cmdRequest) error {
 	if blocked, err := b.checkOverdueBlock(ctx, evt, chat, info); blocked {
 		return err
 	}
+	now := time.Now()
+	if !commands.IsMarketOpen(now) {
+		return b.replyText(ctx, chat, evt, "📉 Pasar tutup. Jam operasional: Senin-Jumat 09:00-16:00 WIB.")
+	}
 	fields := strings.Fields(args)
 	if len(fields) < 2 {
 		return b.replyText(ctx, chat, evt, "Pakai: .beli <aset> <jumlah|all> (ASH, VEIL, GOLD, SILV, OIL, FOOD, GEM; cek .pasar)")
 	}
-	q, ok := commands.QuoteForAsset(fields[0], time.Now(), b.marketSeeds())
+	q, ok := commands.QuoteForAsset(fields[0], now, b.marketSeeds())
 	if !ok {
 		return b.replyText(ctx, chat, evt, "Aset tidak dikenal. Pilihan: ASH, VEIL, GOLD, SILV, OIL, FOOD, GEM (cek .pasar).")
 	}
@@ -121,9 +125,15 @@ func (b *bot) handleBeli(r *cmdRequest) error {
 	var units int64
 	rawAmt := strings.ToLower(fields[1])
 	if rawAmt == "all" || rawAmt == "maks" || rawAmt == "max" || rawAmt == "semua" {
-		units = bal / buyPrice
+		// Fee dikurangi dari total beli
+		maxSpend := bal
+		feeEst := maxSpend * commands.MarketBuyFeePercent / 100
+		if feeEst < 1 {
+			feeEst = 1
+		}
+		units = (maxSpend - feeEst) / buyPrice
 		if units <= 0 {
-			return b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo kamu (%d koin) belum cukup untuk membeli 1 %s (%d koin).", bal, q.Asset.Code, buyPrice))
+			return b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo kamu (%d koin) belum cukup untuk membeli 1 %s (@ %d koin + fee).", bal, q.Asset.Code, buyPrice))
 		}
 	} else {
 		n, err := strconv.ParseInt(rawAmt, 10, 64)
@@ -133,7 +143,15 @@ func (b *bot) handleBeli(r *cmdRequest) error {
 		units = n
 	}
 
-	totalCost := units * buyPrice
+	gross := units * buyPrice
+	fee, totalCost := commands.ApplyTransactionFee(gross, true)
+	if totalCost <= 0 {
+		return b.replyText(ctx, chat, evt, "Jumlah terlalu kecil setelah biaya transaksi.")
+	}
+	if totalCost > bal {
+		return b.replyText(ctx, chat, evt, fmt.Sprintf("Saldo tidak cukup (butuh %d koin termasuk fee %d, saldo %d koin).", totalCost, fee, bal))
+	}
+
 	newBal, err := b.market.BuyAsset(id, q.Asset.Code, units, totalCost)
 	if err != nil {
 		if errors.Is(err, db.ErrInsufficient) {
@@ -142,18 +160,22 @@ func (b *bot) handleBeli(r *cmdRequest) error {
 		return err
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf(
-		"✅ Berhasil beli %d %s @ %d koin (total %d koin).\n🪙 Saldo sekarang: %d koin",
-		units, q.Asset.Code, buyPrice, totalCost, newBal,
+		"✅ Berhasil beli %d %s @ %d koin (gross %d koin - fee %d).\n🪙 Saldo sekarang: %d koin",
+		units, q.Asset.Code, buyPrice, gross, fee, newBal,
 	))
 }
 
 func (b *bot) handleJual(r *cmdRequest) error {
 	ctx, evt, chat, args, info := r.ctx, r.evt, r.chat, r.args, r.info
+	now := time.Now()
+	if !commands.IsMarketOpen(now) {
+		return b.replyText(ctx, chat, evt, "📉 Pasar tutup. Jam operasional: Senin-Jumat 09:00-16:00 WIB.")
+	}
 	fields := strings.Fields(args)
 	if len(fields) < 2 {
 		return b.replyText(ctx, chat, evt, "Pakai: .jual <aset> <jumlah|all> (ASH, VEIL, GOLD, SILV, OIL, FOOD, GEM; cek .pasar)")
 	}
-	q, ok := commands.QuoteForAsset(fields[0], time.Now(), b.marketSeeds())
+	q, ok := commands.QuoteForAsset(fields[0], now, b.marketSeeds())
 	if !ok {
 		return b.replyText(ctx, chat, evt, "Aset tidak dikenal. Pilihan: ASH, VEIL, GOLD, SILV, OIL, FOOD, GEM (cek .pasar).")
 	}
@@ -187,8 +209,14 @@ func (b *bot) handleJual(r *cmdRequest) error {
 	}
 
 	gross := units * sellPrice
+	// Apply transaction fee instead of regular tax
+	fee, _ := commands.ApplyTransactionFee(gross, false)
 	tax := commands.TaxAmount(gross, b.ecoConfig().Tax)
-	proceeds, profit, newBal, err := b.market.SellAsset(id, q.Asset.Code, units, sellPrice, tax)
+	// Use the larger of transaction fee or regular tax
+	if tax > fee {
+		fee = tax
+	}
+	proceeds, profit, dividend, err := b.market.SellAsset(id, q.Asset.Code, units, sellPrice, fee)
 	if err != nil {
 		switch {
 		case errors.Is(err, db.ErrInsufficientAsset):
@@ -203,20 +231,17 @@ func (b *bot) handleJual(r *cmdRequest) error {
 	if profit < 0 {
 		sign = ""
 	}
-	note := b.autoCollectNotice(id, proceeds)
-	if note != "" {
-		if bal, err := b.wallet.Wallet(id); err != nil {
-			logx.Warnf("baca saldo setelah jual aset: %v", err)
-		} else {
-			newBal = bal
-		}
+	var newBal int64
+	if bal, err := b.wallet.Wallet(id); err == nil {
+		newBal = bal
 	}
-	taxNote := ""
-	if tax > 0 {
-		taxNote = fmt.Sprintf(" (termasuk pajak %d koin ke kas bot)", tax)
+	note := b.autoCollectNotice(id, proceeds)
+	divNote := ""
+	if dividend > 0 {
+		divNote = fmt.Sprintf("\n🎁 Dividen (hold %d hari): +%d koin", commands.MinHoldingDaysForDividend, dividend)
 	}
 	return b.replyText(ctx, chat, evt, fmt.Sprintf(
-		"💰 Berhasil jual %d %s @ %d koin = %d koin (%s%d).%s%s\n🪙 Saldo sekarang: %d koin",
-		units, q.Asset.Code, sellPrice, proceeds, sign, profit, taxNote, note, newBal,
+		"💰 Berhasil jual %d %s @ %d koin = %d koin.\n📋 Fee: %d koin | Profit: %s%d koin.%s%s\n🪙 Saldo sekarang: %d koin",
+		units, q.Asset.Code, sellPrice, gross, fee, sign, profit, divNote, note, newBal,
 	))
 }
