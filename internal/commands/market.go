@@ -123,21 +123,10 @@ func NextMarketUpdate(now time.Time) time.Duration {
 	return time.Duration(rem) * time.Second
 }
 
-// IsMarketOpen mengembalikan true jika pasar buka pada waktu WIB sekarang.
-// Pasar buka Senin-Jumat 09:00-16:00 WIB, tutup hari Sabtu-Minggu.
+// IsMarketOpen mengembalikan true jika pasar buka.
+// Pasar buka 24 jam Senin-Minggu.
 func IsMarketOpen(now time.Time) bool {
-	wib := time.FixedZone("WIB", 7*3600)
-	t := now.In(wib)
-	
-	// Tutup hari Sabtu (6) dan Minggu (0)
-	dow := t.Weekday()
-	if dow == time.Saturday || dow == time.Sunday {
-		return false
-	}
-	
-	// Tutup sebelum jam 09:00 dan sesudah 16:00 WIB
-	hour := t.Hour()
-	return hour >= MarketHoursStart && hour < MarketHoursEnd
+	return true
 }
 
 // ApplyTransactionFee menghitung biaya transaksi (buy atau sell).
