@@ -8,27 +8,16 @@ import (
 	"time"
 )
 
+const appVersion = "v1.0"
+
 func buildVersion() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok || info == nil {
-		return "tidak diketahui"
+		return appVersion
 	}
 	version := strings.TrimSpace(info.Main.Version)
-	rev := ""
-	for _, s := range info.Settings {
-		if s.Key == "vcs.revision" && len(s.Value) >= 7 {
-			rev = s.Value[:7]
-			break
-		}
-	}
 	if version == "" || version == "(devel)" {
-		if rev != "" {
-			return "(devel) " + rev
-		}
-		if version == "" {
-			return "tidak diketahui"
-		}
-		return version
+		return appVersion
 	}
 	return version
 }
