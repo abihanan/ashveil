@@ -261,7 +261,7 @@ func (b *bot) handleGroupBlackjack(r *cmdRequest) error {
 		return b.replyTableResult(ctx, chat, evt, b.games.BlackjackTableHit(chatKey, myID))
 	case "stand", "s", "stop", "berhenti":
 		return b.replyTableResult(ctx, chat, evt, b.games.BlackjackTableStand(chatKey, myID))
-	case "batal", "cancel", "fold":
+	case "batal", "cancel", "fold", "nyerah", "surrender":
 		return b.replyTableResult(ctx, chat, evt, b.games.BlackjackTableCancel(chatKey, myID))
 	case "keluar", "leave", "out":
 		return b.replyTableResult(ctx, chat, evt, b.games.LeaveBlackjackTable(chatKey, myID))
@@ -306,7 +306,7 @@ func (b *bot) handleBlackjack(r *cmdRequest) error {
 			return b.replyText(ctx, chat, evt, res.Text)
 		}
 		return b.replyBetResult(ctx, chat, evt, info, res.Text, res.Payout, res.Outcome)
-	case "batal", "cancel", "fold":
+	case "batal", "cancel", "fold", "nyerah", "surrender":
 		res, found := b.games.BlackjackCancel(key)
 		if !found {
 			return b.replyText(ctx, chat, evt, res.Text)

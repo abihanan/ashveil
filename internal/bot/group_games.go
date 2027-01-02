@@ -185,6 +185,8 @@ func (b *bot) handleTicTacToe(r *cmdRequest) error {
 		return b.handleTttAccept(r)
 	case "tolak", "reject", "batal", "cancel":
 		return b.replyTttDuelResult(ctx, chat, evt, b.games.RejectTttDuel(chatKey, myID))
+	case "nyerah", "menyerah", "surrender", "resign":
+		return b.replyTttDuelResult(ctx, chat, evt, b.games.ResignTttDuel(chatKey, myID))
 	}
 
 	if status, ok := b.games.TttDuelStatus(chatKey); ok {

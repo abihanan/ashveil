@@ -187,6 +187,10 @@ var commandRegistry = []cmdEntry{
 		Handler: (*bot).handleBeliToko,
 	},
 	{
+		Info:    commands.CommandInfo{Name: "nyerah", Aliases: []string{"surrender", "menyerah"}, Category: "Game", Usage: ".nyerah", Help: "menyerah dari game solo yang sedang dimainkan; jawaban dibocorkan dan taruhan hangus. Bisa juga ketik nyerah sebagai jawaban.", Main: true},
+		Handler: (*bot).handleSurrender,
+	},
+	{
 		Info:    commands.CommandInfo{Name: "tebak", Category: "Game", Usage: ".tebak [mudah|sedang|sulit|jawaban]", Help: "game tebak kata; level di argumen pertama saat mulai (default sedang).", Main: true},
 		Handler: func(b *bot, r *cmdRequest) error { return b.handleGame(r, "tebak") },
 	},

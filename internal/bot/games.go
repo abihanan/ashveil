@@ -147,6 +147,15 @@ func (b *bot) handleGame(r *cmdRequest, gameKey string) error {
 	}
 	args = strings.TrimSpace(args)
 	if b.games.Active(key) {
+		if commands.IsSurrenderText(args) {
+			reward := b.games.Reward(key)
+			staked := b.games.RewardStaked(key)
+			reply, ok := b.games.Surrender(key)
+			if !ok {
+				return b.replyText(ctx, chat, evt, "Belum ada game berjalan. Mulai dengan perintah gamenya.")
+			}
+			return b.finishGame(ctx, chat, evt, info, reply, true, false, reward, staked)
+		}
 		if args == "" {
 			return b.replyText(ctx, chat, evt, spec.activeMsg)
 		}
@@ -189,6 +198,23 @@ func (b *bot) handleGame(r *cmdRequest, gameKey string) error {
 		return b.replyText(ctx, chat, evt, prompt.Caption+"\n"+prompt.ImageURL)
 	}
 	return b.sendImage(ctx, chat, evt, data, mime, prompt.Caption, false)
+}
+
+// handleSurrender menangani .nyerah: mengakhiri game solo yang sedang
+// dimainkan pengirim sebagai kalah.
+func (b *bot) handleSurrender(r *cmdRequest) error {
+	ctx, evt, chat, info, isGroup := r.ctx, r.evt, r.chat, r.info, r.isGroup
+	key, ok, err := b.gameKey(ctx, evt, chat, info, isGroup)
+	if !ok {
+		return err
+	}
+	reward := b.games.Reward(key)
+	staked := b.games.RewardStaked(key)
+	reply, found := b.games.Surrender(key)
+	if !found {
+		return b.replyText(ctx, chat, evt, "Kamu tidak sedang bermain game solo. Mulai dulu dengan perintah gamenya, misalnya .tebakangka. Untuk duel tic-tac-toe ketik .ttt nyerah.")
+	}
+	return b.finishGame(ctx, chat, evt, info, reply, true, false, reward, staked)
 }
 
 func roleLabel(role string) string {

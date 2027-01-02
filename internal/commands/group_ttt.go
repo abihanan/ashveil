@@ -54,7 +54,7 @@ func (g *GameManager) tttDuelPlayingTextLocked(d *tttDuel, note string) string {
 	if d.Turn != 'X' {
 		name, mark = d.TargetName, 'O'
 	}
-	sb.WriteString(fmt.Sprintf("Giliran %s (%c): .ttt <1-9>", name, mark))
+	sb.WriteString(fmt.Sprintf("Giliran %s (%c): .ttt <1-9> atau .ttt nyerah untuk menyerah", name, mark))
 	return sb.String()
 }
 
@@ -167,6 +167,45 @@ func (g *GameManager) RejectTttDuel(chatKey, playerID string) TttDuelResult {
 		text += fmt.Sprintf(" Taruhan %d koin dikembalikan.", d.Bet)
 	}
 	return TttDuelResult{Text: text, OK: true, Credits: credits}
+}
+
+// ResignTttDuel membuat pemain yang sedang duel menyerah di tengah jalan;
+// lawan menang dan mengambil pot taruhan.
+func (g *GameManager) ResignTttDuel(chatKey, playerID string) TttDuelResult {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	key := tttDuelKey(chatKey)
+	d, ok := g.getLocked(key).(*tttDuel)
+	if !ok {
+		return TttDuelResult{Text: "Belum ada duel tic-tac-toe di grup ini."}
+	}
+	if d.Phase != "playing" {
+		return TttDuelResult{Text: "Duel belum dimulai. Pakai .ttt tolak untuk membatalkan tantangan."}
+	}
+	var loserName, winnerID, winnerName string
+	switch playerID {
+	case d.ChallengerID:
+		loserName, winnerID, winnerName = d.ChallengerName, d.TargetID, d.TargetName
+	case d.TargetID:
+		loserName, winnerID, winnerName = d.TargetName, d.ChallengerID, d.ChallengerName
+	default:
+		return TttDuelResult{Text: "Kamu bukan pemain di duel ini."}
+	}
+	delete(g.states, key)
+	text := renderTTT(d.Board) + fmt.Sprintf("\n🏳️ %s menyerah. %s menang!", loserName, winnerName)
+	var credits []CoinCredit
+	if d.Bet > 0 {
+		credits = append(credits, CoinCredit{ID: winnerID, Amount: d.Bet * 2})
+		text += fmt.Sprintf(" +%d koin.", d.Bet)
+	}
+	return TttDuelResult{
+		Text:     text,
+		OK:       true,
+		Credits:  credits,
+		WinnerID: winnerID,
+		LoserID:  playerID,
+		Stake:    d.Bet,
+	}
 }
 
 func (g *GameManager) MoveTttDuel(chatKey, playerID string, pos int) TttDuelResult {

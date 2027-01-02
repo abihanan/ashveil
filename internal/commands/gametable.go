@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -157,6 +158,68 @@ func GameKeys() []string {
 	return keys
 }
 
+// IsSurrenderText melaporkan apakah teks adalah permintaan menyerah.
+func IsSurrenderText(text string) bool {
+	switch strings.ToLower(strings.TrimSpace(text)) {
+	case "nyerah", "menyerah", "surrender":
+		return true
+	}
+	return false
+}
+
+// Surrender mengakhiri game solo yang sedang berjalan sebagai kalah dan
+// membocorkan jawabannya. Taruhan yang sudah masuk kas bot hangus.
+func (g *GameManager) Surrender(key string) (string, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	state := g.getLocked(key)
+	if state == nil {
+		return "", false
+	}
+	delete(g.states, key)
+	delete(g.rewards, key)
+	delete(g.staked, key)
+	delete(g.active, key)
+	reveal := ""
+	switch s := state.(type) {
+	case *tebakAngkaState:
+		reveal = fmt.Sprintf("Angkanya %d.", s.target)
+	case *kuismathState:
+		ans := s.answerText
+		if ans == "" {
+			ans = strconv.FormatFloat(s.answer, 'f', -1, 64)
+		}
+		reveal = "Jawabannya " + ans + "."
+	case *tebakState:
+		reveal = fmt.Sprintf("Jawabannya %s.", s.answer)
+	case *katlaState:
+		reveal = fmt.Sprintf("Jawabannya %s.", s.answer)
+	case *hangmanState:
+		reveal = fmt.Sprintf("Katanya %s.", s.word)
+	case *familyState:
+		reveal = "Jawaban yang dicari: " + strings.Join(s.answers, ", ") + "."
+	case *tttState:
+		reveal = "Bot menang."
+	case *kuisState:
+		if s.answer >= 0 && s.answer < len(s.options) {
+			reveal = fmt.Sprintf("Jawabannya %s.", s.options[s.answer])
+		}
+	case *lontongState:
+		reveal = "Jawabannya: " + strings.Join(s.answers, ", ") + "."
+	case *emojiState:
+		reveal = "Jawabannya: " + strings.Join(s.answers, ", ") + "."
+	case *benderaState:
+		reveal = fmt.Sprintf("Negaranya %s.", s.name)
+	case *bankGameState:
+		reveal = "Jawabannya: " + strings.Join(s.answers, ", ") + "."
+	}
+	text := "🏳️ Kamu menyerah."
+	if reveal != "" {
+		text += " " + reveal
+	}
+	return text, true
+}
+
 // Start memulai game gameKey untuk pemain key dengan level dan taruhan.
 func (g *GameManager) Start(key, gameKey string, diff Difficulty, stake int64) GamePrompt {
 	gm, ok := gameLookup[gameKey]
@@ -169,6 +232,12 @@ func (g *GameManager) Start(key, gameKey string, diff Difficulty, stake int64) G
 		g.active[key] = gameKey
 	}
 	g.mu.Unlock()
+	const hint = "\nKetik nyerah untuk menyerah."
+	if prompt.Text != "" {
+		prompt.Text += hint
+	} else if prompt.Caption != "" {
+		prompt.Caption += hint
+	}
 	return prompt
 }
 
@@ -223,6 +292,10 @@ func (g *GameManager) Answer(key, text string) (reply string, handled, done, won
 	g.mu.Unlock()
 	if state == nil {
 		return "", false, false, false
+	}
+	if IsSurrenderText(text) {
+		reply, ok := g.Surrender(key)
+		return reply, ok, ok, false
 	}
 	switch typed := state.(type) {
 	case *tebakAngkaState:
@@ -282,6 +355,14 @@ func (g *GameManager) AnswerCommand(key, text string) (reply string, done, won b
 	state := g.getLocked(key)
 	if state == nil {
 		g.mu.Unlock()
+		return "Belum ada game berjalan. Mulai dengan perintah gamenya.", false, false
+	}
+	if IsSurrenderText(text) {
+		g.mu.Unlock()
+		reply, ok := g.Surrender(key)
+		if ok {
+			return reply, true, false
+		}
 		return "Belum ada game berjalan. Mulai dengan perintah gamenya.", false, false
 	}
 	gm, ok := g.gameForLocked(key, state)
